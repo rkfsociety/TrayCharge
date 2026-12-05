@@ -151,7 +151,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         emptyStateIcon = new NotifyIcon
         {
             Icon = Program.ApplicationIcon,
-            Text = "Bluetooth Battery",
+            Text = "TrayCharge",
             ContextMenuStrip = emptyStateMenu,
             Visible = true
         };
@@ -180,7 +180,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         try
         {
-            var devices = await BluetoothBatteryReader.ReadAsync();
+            var devices = await BatteryDeviceReader.ReadAsync();
             if (isShuttingDown)
                 return;
 
@@ -194,7 +194,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
             window.SetError(exception.Message);
             statusItem.Text = "Не удалось получить данные";
-            emptyStateIcon.Text = "Bluetooth Battery: ошибка обновления";
+            emptyStateIcon.Text = "TrayCharge: ошибка обновления";
             emptyStateIcon.Visible = deviceTrayIcons.Count == 0;
         }
         finally
@@ -205,7 +205,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
-    private void UpdateTrayStatus(IReadOnlyList<BluetoothBattery> devices)
+    private void UpdateTrayStatus(IReadOnlyList<BatteryDevice> devices)
     {
         var currentDeviceIds = devices.Select(device => device.Id)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -234,7 +234,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (devices.Count == 0)
         {
             statusItem.Text = "Подключённых устройств не найдено";
-            emptyStateIcon.Text = "Bluetooth Battery: нет устройств";
+            emptyStateIcon.Text = "TrayCharge: нет устройств";
             emptyStateIcon.Visible = true;
             return;
         }
@@ -261,7 +261,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         return menu;
     }
 
-    private DeviceTrayIcon CreateDeviceTrayIcon(BluetoothBattery device)
+    private DeviceTrayIcon CreateDeviceTrayIcon(BatteryDevice device)
     {
         var deviceStatus = new ToolStripMenuItem { Enabled = false };
         var deviceRefresh = new ToolStripMenuItem("Обновить сейчас", null, async (_, _) => await RefreshAsync())
@@ -493,7 +493,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         private BluetoothDeviceType displayedDeviceType;
 
         public DeviceTrayIcon(
-            BluetoothBattery device,
+            BatteryDevice device,
             ContextMenuStrip menu,
             ToolStripMenuItem statusItem,
             ToolStripMenuItem refreshItem,
@@ -525,7 +525,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         public void ShowBalloonTip(int timeout, string title, string message) =>
             notifyIcon.ShowBalloonTip(timeout, title, message, ToolTipIcon.Info);
 
-        public void Update(BluetoothBattery device)
+        public void Update(BatteryDevice device)
         {
             if (displayedBatteryLevel != device.BatteryLevel || displayedDeviceType != device.DeviceType)
             {
@@ -549,14 +549,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
             batteryIcon.Dispose();
         }
 
-        private void UpdateStatus(BluetoothBattery device)
+        private void UpdateStatus(BatteryDevice device)
         {
             var level = device.BatteryLevel is int battery ? $"{battery}%" : "Нет данных";
             StatusItem.Text = $"{device.Name}: {level}";
         }
     }
 
-    private static string BuildDeviceTooltip(BluetoothBattery device)
+    private static string BuildDeviceTooltip(BatteryDevice device)
     {
         var level = device.BatteryLevel is int battery ? $"{battery}%" : "нет данных";
         return TrimNotifyText($"{device.Name}: {level}");
@@ -742,7 +742,7 @@ internal sealed class BatteryWindow : Form
 
     public BatteryWindow()
     {
-        Text = "Bluetooth Battery";
+        Text = "TrayCharge";
         Icon = Program.ApplicationIcon;
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new System.Drawing.Size(520, 300);
@@ -792,7 +792,7 @@ internal sealed class BatteryWindow : Form
         Controls.Add(title);
     }
 
-    public void SetDevices(IReadOnlyList<BluetoothBattery> devices)
+    public void SetDevices(IReadOnlyList<BatteryDevice> devices)
     {
         if (InvokeRequired)
         {
@@ -824,7 +824,7 @@ internal sealed class BatteryWindow : Form
         }
 
         errorLabel.Text = $"Ошибка: {message}";
-        updatedLabel.Text = "Проверьте подключение Bluetooth и повторите обновление.";
+        updatedLabel.Text = "Проверьте подключение беспроводных устройств и повторите обновление.";
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -840,14 +840,14 @@ internal sealed class BatteryWindow : Form
     }
 }
 
-internal sealed record BluetoothBattery(
+internal sealed record BatteryDevice(
     string Id,
     string Name,
     string Kind,
     int? BatteryLevel,
     BluetoothDeviceType DeviceType);
 
-internal static class BluetoothBatteryReader
+internal static class BatteryDeviceReader
 {
     private static readonly string[] BatteryProperties =
     {
@@ -856,19 +856,23 @@ internal static class BluetoothBatteryReader
         "System.Devices.Aep.DeviceAddress"
     };
 
-    public static async Task<IReadOnlyList<BluetoothBattery>> ReadAsync()
+    public static async Task<IReadOnlyList<BatteryDevice>> ReadAsync()
     {
-        var results = new Dictionary<string, BluetoothBattery>(StringComparer.OrdinalIgnoreCase);
+        var results = new Dictionary<string, BatteryDevice>(StringComparer.OrdinalIgnoreCase);
         var pnpDevices = BluetoothPnPBatteryReader.ReadDevicesByAddress();
         await ReadSelectorAsync(BluetoothDevice.GetDeviceSelector(), "Bluetooth", results, pnpDevices);
         await ReadSelectorAsync(BluetoothLEDevice.GetDeviceSelector(), "Bluetooth LE", results, pnpDevices);
+        var radioDevices = await Task.Run(RadioBatteryReader.ReadDevices);
+        foreach (var device in radioDevices)
+            results[device.Id] = device;
+
         return results.Values.OrderBy(device => device.Name).ToArray();
     }
 
     private static async Task ReadSelectorAsync(
         string selector,
         string kind,
-        IDictionary<string, BluetoothBattery> results,
+        IDictionary<string, BatteryDevice> results,
         IReadOnlyDictionary<string, BluetoothPnPDeviceInfo> pnpDevices)
     {
         var devices = await DeviceInformation.FindAllAsync(selector, BatteryProperties);
@@ -886,7 +890,7 @@ internal static class BluetoothBatteryReader
             var deviceType = DetermineDeviceType(pnpInfo?.CategoryIds ?? [], device.Name);
 
             var key = device.Id;
-            results[key] = new BluetoothBattery(key, device.Name, kind, battery, deviceType);
+            results[key] = new BatteryDevice(key, device.Name, kind, battery, deviceType);
         }
     }
 
