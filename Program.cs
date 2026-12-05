@@ -260,7 +260,7 @@ internal static class BluetoothBatteryReader
 {
     private static readonly string[] BatteryProperties =
     {
-        "System.Devices.BatteryLevel",
+        "System.Devices.BatteryLife",
         "System.Devices.Aep.IsConnected"
     };
 
@@ -298,7 +298,7 @@ internal static class BluetoothBatteryReader
 
     private static int? ReadBattery(DeviceInformation device)
     {
-        if (!device.Properties.TryGetValue("System.Devices.BatteryLevel", out var value))
+        if (!device.Properties.TryGetValue("System.Devices.BatteryLife", out var value))
             return null;
 
         return value switch
