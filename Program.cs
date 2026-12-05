@@ -1,4 +1,6 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Bluetooth;
 
@@ -16,8 +18,9 @@ internal static class Program
 
 internal sealed class TrayApplicationContext : ApplicationContext
 {
-    private readonly NotifyIcon notifyIcon;
-    private readonly ContextMenuStrip menu;
+    private readonly Dictionary<string, DeviceTrayIcon> deviceTrayIcons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly NotifyIcon emptyStateIcon;
+    private readonly ContextMenuStrip emptyStateMenu;
     private readonly ToolStripMenuItem statusItem;
     private readonly ToolStripMenuItem refreshItem;
     private readonly System.Windows.Forms.Timer refreshTimer;
@@ -31,22 +34,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
         statusItem = new ToolStripMenuItem("Получение данных...") { Enabled = false };
         refreshItem = new ToolStripMenuItem("Обновить сейчас", null, async (_, _) => await RefreshAsync());
 
-        menu = new ContextMenuStrip();
-        menu.Items.Add(statusItem);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Открыть список", null, (_, _) => ShowWindow()));
-        menu.Items.Add(refreshItem);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Выход", null, (_, _) => ExitApplication()));
-
-        notifyIcon = new NotifyIcon
+        emptyStateMenu = CreateMenu(statusItem, refreshItem);
+        emptyStateIcon = new NotifyIcon
         {
             Icon = SystemIcons.Application,
             Text = "Bluetooth Battery",
-            ContextMenuStrip = menu,
+            ContextMenuStrip = emptyStateMenu,
             Visible = true
         };
-        notifyIcon.DoubleClick += (_, _) => ShowWindow();
+        emptyStateIcon.DoubleClick += (_, _) => ShowWindow();
 
         refreshTimer = new System.Windows.Forms.Timer { Interval = 60_000 };
         refreshTimer.Tick += async (_, _) => await RefreshAsync();
@@ -61,7 +57,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
 
         isRefreshing = true;
-        refreshItem.Enabled = false;
+        SetRefreshEnabled(false);
         statusItem.Text = "Обновление...";
 
         try
@@ -80,37 +76,86 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
             window.SetError(exception.Message);
             statusItem.Text = "Не удалось получить данные";
-            notifyIcon.Text = "Bluetooth Battery: ошибка обновления";
+            emptyStateIcon.Text = "Bluetooth Battery: ошибка обновления";
+            emptyStateIcon.Visible = deviceTrayIcons.Count == 0;
         }
         finally
         {
             isRefreshing = false;
             if (!isShuttingDown)
-                refreshItem.Enabled = true;
+                SetRefreshEnabled(true);
         }
     }
 
     private void UpdateTrayStatus(IReadOnlyList<BluetoothBattery> devices)
     {
+        var currentDeviceIds = devices.Select(device => device.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, trayIcon) in deviceTrayIcons.ToArray())
+        {
+            if (currentDeviceIds.Contains(id))
+                continue;
+
+            trayIcon.Dispose();
+            deviceTrayIcons.Remove(id);
+        }
+
+        foreach (var device in devices)
+        {
+            if (deviceTrayIcons.TryGetValue(device.Id, out var trayIcon))
+            {
+                trayIcon.Update(device);
+            }
+            else
+            {
+                trayIcon = CreateDeviceTrayIcon(device);
+                deviceTrayIcons.Add(device.Id, trayIcon);
+            }
+        }
+
         if (devices.Count == 0)
         {
             statusItem.Text = "Подключённых устройств не найдено";
-            notifyIcon.Text = "Bluetooth Battery: нет устройств";
+            emptyStateIcon.Text = "Bluetooth Battery: нет устройств";
+            emptyStateIcon.Visible = true;
             return;
         }
 
-        var knownLevels = devices.Where(device => device.BatteryLevel is not null)
-            .Select(device => device.BatteryLevel!.Value)
-            .ToArray();
-        var summary = knownLevels.Length == 0
-            ? $"Подключено устройств: {devices.Count}"
-            : $"Минимальный заряд: {knownLevels.Min()}% (устройств: {devices.Count})";
-
-        statusItem.Text = summary;
-        notifyIcon.Text = TrimNotifyText($"Bluetooth Battery: {summary}");
+        statusItem.Text = $"Подключено устройств: {devices.Count}";
+        emptyStateIcon.Visible = false;
     }
 
     private static string TrimNotifyText(string text) => text.Length <= 63 ? text : text[..60] + "...";
+
+    private ContextMenuStrip CreateMenu(ToolStripMenuItem deviceStatus, ToolStripMenuItem deviceRefresh)
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add(deviceStatus);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Открыть список", null, (_, _) => ShowWindow()));
+        menu.Items.Add(deviceRefresh);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Выход", null, (_, _) => ExitApplication()));
+        return menu;
+    }
+
+    private DeviceTrayIcon CreateDeviceTrayIcon(BluetoothBattery device)
+    {
+        var deviceStatus = new ToolStripMenuItem { Enabled = false };
+        var deviceRefresh = new ToolStripMenuItem("Обновить сейчас", null, async (_, _) => await RefreshAsync())
+        {
+            Enabled = !isRefreshing
+        };
+        var menu = CreateMenu(deviceStatus, deviceRefresh);
+        return new DeviceTrayIcon(device, menu, deviceStatus, deviceRefresh, ShowWindow);
+    }
+
+    private void SetRefreshEnabled(bool enabled)
+    {
+        refreshItem.Enabled = enabled;
+        foreach (var trayIcon in deviceTrayIcons.Values)
+            trayIcon.RefreshItem.Enabled = enabled;
+    }
 
     private void ShowWindow()
     {
@@ -126,11 +171,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         isShuttingDown = true;
         refreshTimer.Stop();
-        notifyIcon.Visible = false;
-        notifyIcon.Dispose();
-        menu.Dispose();
+        DisposeDeviceTrayIcons();
+        emptyStateIcon.Visible = false;
+        emptyStateIcon.Dispose();
+        emptyStateMenu.Dispose();
         window.Dispose();
         Application.Exit();
+    }
+
+    private void DisposeDeviceTrayIcons()
+    {
+        foreach (var trayIcon in deviceTrayIcons.Values)
+            trayIcon.Dispose();
+
+        deviceTrayIcons.Clear();
     }
 
     protected override void Dispose(bool disposing)
@@ -140,12 +194,131 @@ internal sealed class TrayApplicationContext : ApplicationContext
             isShuttingDown = true;
             refreshTimer.Stop();
             refreshTimer.Dispose();
-            notifyIcon.Dispose();
-            menu.Dispose();
+            DisposeDeviceTrayIcons();
+            emptyStateIcon.Dispose();
+            emptyStateMenu.Dispose();
             window.Dispose();
         }
 
         base.Dispose(disposing);
+    }
+
+    private sealed class DeviceTrayIcon : IDisposable
+    {
+        private readonly NotifyIcon notifyIcon;
+        private readonly ContextMenuStrip menu;
+        private Icon batteryIcon;
+        private int? displayedBatteryLevel;
+
+        public DeviceTrayIcon(
+            BluetoothBattery device,
+            ContextMenuStrip menu,
+            ToolStripMenuItem statusItem,
+            ToolStripMenuItem refreshItem,
+            Action openWindow)
+        {
+            this.menu = menu;
+            StatusItem = statusItem;
+            RefreshItem = refreshItem;
+            batteryIcon = CreateBatteryIcon(device.BatteryLevel);
+            displayedBatteryLevel = device.BatteryLevel;
+            notifyIcon = new NotifyIcon
+            {
+                Icon = batteryIcon,
+                Text = BuildDeviceTooltip(device),
+                ContextMenuStrip = menu,
+                Visible = true
+            };
+            notifyIcon.DoubleClick += (_, _) => openWindow();
+            UpdateStatus(device);
+        }
+
+        public ToolStripMenuItem StatusItem { get; }
+        public ToolStripMenuItem RefreshItem { get; }
+
+        public void Update(BluetoothBattery device)
+        {
+            if (displayedBatteryLevel != device.BatteryLevel)
+            {
+                var updatedIcon = CreateBatteryIcon(device.BatteryLevel);
+                notifyIcon.Icon = updatedIcon;
+                batteryIcon.Dispose();
+                batteryIcon = updatedIcon;
+                displayedBatteryLevel = device.BatteryLevel;
+            }
+
+            notifyIcon.Text = BuildDeviceTooltip(device);
+            UpdateStatus(device);
+        }
+
+        public void Dispose()
+        {
+            notifyIcon.Visible = false;
+            notifyIcon.Dispose();
+            menu.Dispose();
+            batteryIcon.Dispose();
+        }
+
+        private void UpdateStatus(BluetoothBattery device)
+        {
+            var level = device.BatteryLevel is int battery ? $"{battery}%" : "Нет данных";
+            StatusItem.Text = $"{device.Name}: {level}";
+        }
+    }
+
+    private static string BuildDeviceTooltip(BluetoothBattery device)
+    {
+        var level = device.BatteryLevel is int battery ? $"{battery}%" : "нет данных";
+        return TrimNotifyText($"{device.Name}: {level}");
+    }
+
+    private static Icon CreateBatteryIcon(int? batteryLevel)
+    {
+        using var bitmap = new Bitmap(32, 32);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.Clear(Color.Transparent);
+
+            var batteryBody = new Rectangle(5, 9, 21, 14);
+            using var darkOutline = new Pen(Color.Black, 3);
+            using var lightOutline = new Pen(Color.White, 1.5f);
+            graphics.DrawRectangle(darkOutline, batteryBody);
+            graphics.DrawRectangle(lightOutline, batteryBody);
+            graphics.FillRectangle(Brushes.White, 26, 13, 3, 6);
+
+            var fillWidth = batteryLevel is int level
+                ? (int)Math.Round(15 * Math.Clamp(level, 0, 100) / 100d)
+                : 4;
+            var fillColor = batteryLevel switch
+            {
+                <= 20 => Color.FromArgb(245, 70, 70),
+                <= 50 => Color.FromArgb(255, 190, 60),
+                null => Color.Silver,
+                _ => Color.FromArgb(100, 220, 120)
+            };
+            using var chargeBrush = new SolidBrush(fillColor);
+            if (fillWidth > 0)
+                graphics.FillRectangle(chargeBrush, 8, 12, fillWidth, 8);
+        }
+
+        var iconHandle = bitmap.GetHicon();
+        try
+        {
+            using var icon = Icon.FromHandle(iconHandle);
+            return (Icon)icon.Clone();
+        }
+        finally
+        {
+            NativeMethods.DestroyIcon(iconHandle);
+        }
+    }
+
+    private static class NativeMethods
+    {
+        [DllImport("user32.dll", EntryPoint = "DestroyIcon", ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool DestroyIcon(IntPtr iconHandle);
     }
 }
 
