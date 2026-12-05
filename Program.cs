@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Bluetooth;
@@ -568,15 +569,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
         using (var graphics = Graphics.FromImage(bitmap))
         {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             graphics.Clear(Color.Transparent);
 
             using var tilePath = CreateRoundedRectanglePath(new Rectangle(1, 1, 30, 30), 6);
-            using var tileBrush = new SolidBrush(Color.FromArgb(20, 33, 58));
-            using var tileOutline = new Pen(Color.FromArgb(110, 178, 207), 1f);
+            using var tileBrush = new SolidBrush(GetBatteryColor(batteryLevel));
+            using var tileOutline = new Pen(GetDeviceAccentColor(deviceType), 2f);
             graphics.FillPath(tileBrush, tilePath);
             graphics.DrawPath(tileOutline, tilePath);
 
-            DrawDeviceGlyph(graphics, deviceType);
             DrawBatteryPercentage(graphics, batteryLevel);
         }
 
@@ -592,164 +593,54 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
-    private static void DrawDeviceGlyph(Graphics graphics, BluetoothDeviceType deviceType)
+    private static Color GetDeviceAccentColor(BluetoothDeviceType deviceType) => deviceType switch
     {
-        var accent = deviceType switch
-        {
-            BluetoothDeviceType.Headphones => Color.FromArgb(69, 220, 229),
-            BluetoothDeviceType.Mouse => Color.FromArgb(97, 227, 151),
-            BluetoothDeviceType.Keyboard => Color.FromArgb(255, 193, 81),
-            BluetoothDeviceType.GameController => Color.FromArgb(203, 143, 255),
-            BluetoothDeviceType.Speaker => Color.FromArgb(92, 176, 255),
-            BluetoothDeviceType.Phone => Color.FromArgb(121, 218, 183),
-            BluetoothDeviceType.Watch => Color.FromArgb(255, 158, 111),
-            _ => Color.FromArgb(190, 203, 218)
-        };
+        BluetoothDeviceType.Headphones => Color.FromArgb(69, 220, 229),
+        BluetoothDeviceType.Mouse => Color.FromArgb(97, 227, 151),
+        BluetoothDeviceType.Keyboard => Color.FromArgb(255, 193, 81),
+        BluetoothDeviceType.GameController => Color.FromArgb(203, 143, 255),
+        BluetoothDeviceType.Speaker => Color.FromArgb(92, 176, 255),
+        BluetoothDeviceType.Phone => Color.FromArgb(121, 218, 183),
+        BluetoothDeviceType.Watch => Color.FromArgb(255, 158, 111),
+        _ => Color.FromArgb(190, 203, 218)
+    };
 
-        using var accentPen = new Pen(accent, 2.2f)
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round,
-            LineJoin = LineJoin.Round
-        };
-        using var accentBrush = new SolidBrush(accent);
-        using var tileBrush = new SolidBrush(Color.FromArgb(20, 33, 58));
-
-        switch (deviceType)
-        {
-            case BluetoothDeviceType.Headphones:
-                graphics.DrawArc(accentPen, 9, 2, 14, 17, 180, 180);
-                using (var leftPad = CreateRoundedRectanglePath(new Rectangle(6, 9, 5, 9), 2))
-                    graphics.FillPath(accentBrush, leftPad);
-                using (var rightPad = CreateRoundedRectanglePath(new Rectangle(21, 9, 5, 9), 2))
-                    graphics.FillPath(accentBrush, rightPad);
-                break;
-
-            case BluetoothDeviceType.Mouse:
-                graphics.DrawEllipse(accentPen, 11, 2, 10, 17);
-                graphics.DrawLine(accentPen, 16, 3, 16, 9);
-                graphics.DrawLine(accentPen, 13, 8, 19, 8);
-                break;
-
-            case BluetoothDeviceType.Keyboard:
-                using (var keyboard = CreateRoundedRectanglePath(new Rectangle(4, 4, 24, 13), 3))
-                    graphics.FillPath(accentBrush, keyboard);
-                for (var row = 0; row < 2; row++)
-                {
-                    for (var column = 0; column < 5; column++)
-                        graphics.FillRectangle(tileBrush, 7 + column * 4, 7 + row * 4, 2, 2);
-                }
-                break;
-
-            case BluetoothDeviceType.GameController:
-                using (var controller = CreateRoundedRectanglePath(new Rectangle(5, 6, 22, 12), 5))
-                    graphics.FillPath(accentBrush, controller);
-                using (var controlPen = new Pen(Color.FromArgb(20, 33, 58), 1.5f))
-                {
-                    controlPen.StartCap = LineCap.Round;
-                    controlPen.EndCap = LineCap.Round;
-                    graphics.DrawLine(controlPen, 9, 12, 14, 12);
-                    graphics.DrawLine(controlPen, 11.5f, 9.5f, 11.5f, 14.5f);
-                }
-                graphics.FillEllipse(tileBrush, 19, 9, 2, 2);
-                graphics.FillEllipse(tileBrush, 22, 12, 2, 2);
-                break;
-
-            case BluetoothDeviceType.Speaker:
-                graphics.FillPolygon(accentBrush,
-                [
-                    new Point(6, 9), new Point(11, 9), new Point(17, 5),
-                    new Point(17, 17), new Point(11, 13), new Point(6, 13)
-                ]);
-                graphics.DrawArc(accentPen, 14, 5, 11, 12, -60, 120);
-                break;
-
-            case BluetoothDeviceType.Phone:
-                using (var phone = CreateRoundedRectanglePath(new Rectangle(11, 2, 10, 17), 2))
-                    graphics.FillPath(accentBrush, phone);
-                graphics.FillRectangle(tileBrush, 13, 5, 6, 10);
-                graphics.FillEllipse(tileBrush, 15, 16, 2, 1);
-                break;
-
-            case BluetoothDeviceType.Watch:
-                graphics.FillRectangle(accentBrush, 12, 2, 8, 4);
-                graphics.FillRectangle(accentBrush, 12, 15, 8, 4);
-                using (var watch = CreateRoundedRectanglePath(new Rectangle(9, 5, 14, 12), 3))
-                    graphics.FillPath(accentBrush, watch);
-                graphics.FillRectangle(tileBrush, 12, 8, 8, 6);
-                break;
-
-            default:
-                graphics.DrawEllipse(accentPen, 13, 3, 6, 6);
-                graphics.DrawEllipse(accentPen, 5, 10, 6, 6);
-                graphics.DrawEllipse(accentPen, 21, 10, 6, 6);
-                graphics.DrawLine(accentPen, 13, 10, 10, 12);
-                graphics.DrawLine(accentPen, 19, 10, 22, 12);
-                break;
-        }
-    }
-
-    private static readonly IReadOnlyDictionary<char, string[]> BatteryLabelGlyphs = new Dictionary<char, string[]>
+    private static Color GetBatteryColor(int? batteryLevel) => batteryLevel switch
     {
-        ['0'] = ["111", "101", "101", "101", "111"],
-        ['1'] = ["010", "110", "010", "010", "111"],
-        ['2'] = ["111", "001", "111", "100", "111"],
-        ['3'] = ["111", "001", "111", "001", "111"],
-        ['4'] = ["101", "101", "111", "001", "001"],
-        ['5'] = ["111", "100", "111", "001", "111"],
-        ['6'] = ["111", "100", "111", "101", "111"],
-        ['7'] = ["111", "001", "010", "010", "010"],
-        ['8'] = ["111", "101", "111", "101", "111"],
-        ['9'] = ["111", "101", "111", "001", "111"],
-        ['%'] = ["101", "001", "010", "100", "101"],
-        ['-'] = ["000", "000", "111", "000", "000"]
+        <= 20 => Color.FromArgb(191, 55, 59),
+        <= 50 => Color.FromArgb(189, 120, 35),
+        null => Color.FromArgb(84, 99, 117),
+        _ => Color.FromArgb(40, 151, 91)
     };
 
     private static void DrawBatteryPercentage(Graphics graphics, int? batteryLevel)
     {
-        var backgroundColor = batteryLevel switch
-        {
-            <= 20 => Color.FromArgb(191, 55, 59),
-            <= 50 => Color.FromArgb(189, 120, 35),
-            null => Color.FromArgb(84, 99, 117),
-            _ => Color.FromArgb(40, 151, 91)
-        };
-        var label = batteryLevel is int percentage ? percentage.ToString() : "--";
-        using var labelPath = CreateRoundedRectanglePath(new Rectangle(1, 16, 30, 15), 3);
-        using var labelBrush = new SolidBrush(backgroundColor);
+        var label = batteryLevel is int percentage
+            ? percentage.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : "--";
+        using var font = new Font(FontFamily.GenericSansSerif, 26f, FontStyle.Bold, GraphicsUnit.Pixel);
         using var textBrush = new SolidBrush(Color.White);
+        var measuredSize = graphics.MeasureString(
+            label,
+            font,
+            PointF.Empty,
+            StringFormat.GenericTypographic);
+        const float maximumTextSize = 27f;
+        var scaleX = Math.Min(1f, maximumTextSize / measuredSize.Width);
+        var scaleY = Math.Min(1f, maximumTextSize / measuredSize.Height);
+        var textWidth = measuredSize.Width * scaleX;
+        var textHeight = measuredSize.Height * scaleY;
 
-        graphics.FillPath(labelBrush, labelPath);
-
-        const int pixelSize = 3;
-        const int characterWidth = 3 * pixelSize;
-        const int characterSpacing = 1;
-        const int glyphHeight = 5 * pixelSize;
-        var textWidth = label.Length * characterWidth + (label.Length - 1) * characterSpacing;
-        var x = (32 - textWidth) / 2;
-        var y = 16 + (15 - glyphHeight) / 2;
-
-        foreach (var character in label)
-        {
-            var glyph = BatteryLabelGlyphs[character];
-            for (var row = 0; row < glyph.Length; row++)
-            {
-                for (var column = 0; column < glyph[row].Length; column++)
-                {
-                    if (glyph[row][column] == '1')
-                    {
-                        graphics.FillRectangle(
-                            textBrush,
-                            x + column * pixelSize,
-                            y + row * pixelSize,
-                            pixelSize,
-                            pixelSize);
-                    }
-                }
-            }
-
-            x += characterWidth + characterSpacing;
-        }
+        using var textTransform = new Matrix(
+            scaleX,
+            0,
+            0,
+            scaleY,
+            (32f - textWidth) / 2,
+            (32f - textHeight) / 2);
+        graphics.Transform = textTransform;
+        graphics.DrawString(label, font, textBrush, PointF.Empty, StringFormat.GenericTypographic);
+        graphics.ResetTransform();
     }
 
     private static GraphicsPath CreateRoundedRectanglePath(Rectangle bounds, int radius)
