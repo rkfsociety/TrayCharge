@@ -23,6 +23,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly System.Windows.Forms.Timer refreshTimer;
     private readonly BatteryWindow window;
     private bool isRefreshing;
+    private bool isShuttingDown;
 
     public TrayApplicationContext()
     {
@@ -56,7 +57,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private async Task RefreshAsync()
     {
-        if (isRefreshing)
+        if (isShuttingDown || isRefreshing)
             return;
 
         isRefreshing = true;
@@ -66,11 +67,17 @@ internal sealed class TrayApplicationContext : ApplicationContext
         try
         {
             var devices = await BluetoothBatteryReader.ReadAsync();
+            if (isShuttingDown)
+                return;
+
             window.SetDevices(devices);
             UpdateTrayStatus(devices);
         }
         catch (Exception exception)
         {
+            if (isShuttingDown)
+                return;
+
             window.SetError(exception.Message);
             statusItem.Text = "Не удалось получить данные";
             notifyIcon.Text = "Bluetooth Battery: ошибка обновления";
@@ -78,7 +85,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         finally
         {
             isRefreshing = false;
-            refreshItem.Enabled = true;
+            if (!isShuttingDown)
+                refreshItem.Enabled = true;
         }
     }
 
@@ -113,6 +121,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void ExitApplication()
     {
+        if (isShuttingDown)
+            return;
+
+        isShuttingDown = true;
         refreshTimer.Stop();
         notifyIcon.Visible = false;
         notifyIcon.Dispose();
@@ -125,6 +137,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         if (disposing)
         {
+            isShuttingDown = true;
+            refreshTimer.Stop();
             refreshTimer.Dispose();
             notifyIcon.Dispose();
             menu.Dispose();
