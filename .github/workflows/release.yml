@@ -29,7 +29,7 @@ jobs:
           dotnet-version: 10.0.x
           skip-lts-prepass: true
 
-      - name: Calculate version, commit it, and create the tag
+      - name: Validate project version and create the tag
         id: release
         shell: pwsh
         env:
@@ -39,8 +39,6 @@ jobs:
       - name: Publish self-contained Windows executable
         if: steps.release.outputs.publish == 'true'
         shell: pwsh
-        env:
-          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           $publishDirectory = Join-Path $env:RUNNER_TEMP 'TrayCharge'
@@ -53,7 +51,6 @@ jobs:
             -p:DebugType=None `
             -p:DebugSymbols=false `
             -p:AssemblyName=TrayCharge `
-            "-p:Version=$env:RELEASE_VERSION" `
             --output $publishDirectory
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $assetPath = Join-Path $publishDirectory 'TrayCharge.exe'

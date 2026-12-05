@@ -50,7 +50,7 @@ dotnet run --project BluetoothBatteryTray.csproj
 dotnet publish BluetoothBatteryTray.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:AssemblyName=TrayCharge -p:DebugType=None -p:DebugSymbols=false
 ```
 
-GitHub Actions автоматически создаёт новый выпуск после каждого push в `main`. Версия повышается по сообщениям коммитов: `feat:` — minor, `BREAKING CHANGE` или `!:` — major, остальные изменения — patch. В GitHub остаются только самый новый выпуск и его тег `vMAJOR.MINOR.PATCH`; предыдущие версионные выпуски и теги удаляются автоматически.
+GitHub Actions автоматически создаёт выпуск после каждого push в `main`, используя версию из `Directory.Build.props`. Перед push версия повышается в исходниках по SemVer: `feat:` — minor, `BREAKING CHANGE` или `!:` — major, остальные изменения — patch. Workflow не изменяет версию проекта. В GitHub остаются только самый новый выпуск и его тег `vMAJOR.MINOR.PATCH`; предыдущие версионные выпуски и теги удаляются автоматически.
 
 ## Ограничения
 
