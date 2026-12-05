@@ -23,9 +23,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly ContextMenuStrip emptyStateMenu;
     private readonly ToolStripMenuItem statusItem;
     private readonly ToolStripMenuItem refreshItem;
+    private readonly ToolStripMenuItem updateItem;
     private readonly System.Windows.Forms.Timer refreshTimer;
+    private readonly System.Windows.Forms.Timer updateCheckTimer;
     private readonly BatteryWindow window;
+    private readonly CancellationTokenSource applicationLifetime = new();
+    private AppUpdate? latestUpdate;
     private bool isRefreshing;
+    private bool isCheckingForUpdates;
+    private bool isInstallingUpdate;
     private bool isShuttingDown;
 
     public TrayApplicationContext()
@@ -33,8 +39,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         window = new BatteryWindow();
         statusItem = new ToolStripMenuItem("Получение данных...") { Enabled = false };
         refreshItem = new ToolStripMenuItem("Обновить сейчас", null, async (_, _) => await RefreshAsync());
+        updateItem = CreateUpdateMenuItem();
 
-        emptyStateMenu = CreateMenu(statusItem, refreshItem);
+        emptyStateMenu = CreateMenu(statusItem, refreshItem, updateItem);
         emptyStateIcon = new NotifyIcon
         {
             Icon = SystemIcons.Application,
@@ -48,7 +55,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         refreshTimer.Tick += async (_, _) => await RefreshAsync();
         refreshTimer.Start();
 
+        updateCheckTimer = new System.Windows.Forms.Timer { Interval = (int)TimeSpan.FromHours(24).TotalMilliseconds };
+        updateCheckTimer.Tick += async (_, _) => await CheckForUpdatesAsync(showNoUpdateMessage: false);
+        updateCheckTimer.Start();
+
         _ = RefreshAsync();
+        _ = CheckForUpdatesAsync(showNoUpdateMessage: false);
     }
 
     private async Task RefreshAsync()
@@ -127,13 +139,17 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private static string TrimNotifyText(string text) => text.Length <= 63 ? text : text[..60] + "...";
 
-    private ContextMenuStrip CreateMenu(ToolStripMenuItem deviceStatus, ToolStripMenuItem deviceRefresh)
+    private ContextMenuStrip CreateMenu(
+        ToolStripMenuItem deviceStatus,
+        ToolStripMenuItem deviceRefresh,
+        ToolStripMenuItem deviceUpdate)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add(deviceStatus);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Открыть список", null, (_, _) => ShowWindow()));
         menu.Items.Add(deviceRefresh);
+        menu.Items.Add(deviceUpdate);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Выход", null, (_, _) => ExitApplication()));
         return menu;
@@ -146,8 +162,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             Enabled = !isRefreshing
         };
-        var menu = CreateMenu(deviceStatus, deviceRefresh);
-        return new DeviceTrayIcon(device, menu, deviceStatus, deviceRefresh, ShowWindow);
+        var deviceUpdate = CreateUpdateMenuItem();
+        var menu = CreateMenu(deviceStatus, deviceRefresh, deviceUpdate);
+        return new DeviceTrayIcon(device, menu, deviceStatus, deviceRefresh, deviceUpdate, ShowWindow);
     }
 
     private void SetRefreshEnabled(bool enabled)
@@ -155,6 +172,158 @@ internal sealed class TrayApplicationContext : ApplicationContext
         refreshItem.Enabled = enabled;
         foreach (var trayIcon in deviceTrayIcons.Values)
             trayIcon.RefreshItem.Enabled = enabled;
+    }
+
+    private ToolStripMenuItem CreateUpdateMenuItem()
+    {
+        var item = new ToolStripMenuItem();
+        item.Click += async (_, _) => await CheckForUpdatesAsync(showNoUpdateMessage: true);
+        UpdateUpdateMenuItem(item);
+        return item;
+    }
+
+    private void SetUpdateMenuItems()
+    {
+        UpdateUpdateMenuItem(updateItem);
+        foreach (var trayIcon in deviceTrayIcons.Values)
+            UpdateUpdateMenuItem(trayIcon.UpdateItem);
+    }
+
+    private void UpdateUpdateMenuItem(ToolStripMenuItem item)
+    {
+        item.Text = isInstallingUpdate
+            ? "Установка обновления..."
+            : isCheckingForUpdates
+                ? "Проверка обновлений..."
+                : latestUpdate is not null
+                    ? $"Установить {latestUpdate.TagName}"
+                    : "Проверить обновления";
+        item.Enabled = !isInstallingUpdate && !isCheckingForUpdates && !isShuttingDown;
+    }
+
+    private async Task CheckForUpdatesAsync(bool showNoUpdateMessage)
+    {
+        if (isShuttingDown || isCheckingForUpdates || isInstallingUpdate)
+            return;
+
+        isCheckingForUpdates = true;
+        SetUpdateMenuItems();
+
+        try
+        {
+            var update = await ApplicationUpdater.CheckForUpdateAsync(applicationLifetime.Token);
+            if (isShuttingDown)
+                return;
+
+            if (update is null)
+            {
+                latestUpdate = null;
+                if (showNoUpdateMessage)
+                {
+                    MessageBox.Show(
+                        $"Установлена последняя версия TrayCharge ({ApplicationUpdater.CurrentVersion}).",
+                        "Обновление TrayCharge",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+
+                return;
+            }
+
+            var isNewlyAvailable = latestUpdate?.Version != update.Version;
+            latestUpdate = update;
+            if (showNoUpdateMessage)
+                await AskToInstallUpdateAsync(update);
+            else if (isNewlyAvailable)
+                NotifyUpdateAvailable(update);
+        }
+        catch (Exception exception)
+        {
+            if (!isShuttingDown && showNoUpdateMessage)
+            {
+                MessageBox.Show(
+                    $"Не удалось проверить обновления. Проверьте подключение к интернету и попробуйте ещё раз.\n\n{exception.Message}\n\nСкачать вручную: https://github.com/rkfsociety/TrayCharge/releases/latest",
+                    "Обновление TrayCharge",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+        }
+        finally
+        {
+            isCheckingForUpdates = false;
+            if (!isShuttingDown)
+                SetUpdateMenuItems();
+        }
+    }
+
+    private void NotifyUpdateAvailable(AppUpdate update)
+    {
+        const string message = "Откройте меню значка и выберите установку обновления.";
+        var notifier = deviceTrayIcons.Values.FirstOrDefault();
+        if (notifier is null)
+        {
+            emptyStateIcon.ShowBalloonTip(5_000, $"Доступна версия {update.TagName}", message, ToolTipIcon.Info);
+            return;
+        }
+
+        notifier.ShowBalloonTip(5_000, $"Доступна версия {update.TagName}", message);
+    }
+
+    private async Task AskToInstallUpdateAsync(AppUpdate update)
+    {
+        var choice = MessageBox.Show(
+            $"Доступна версия {update.TagName}. Скачать и проверить обновление, заменить файл программы и перезапустить TrayCharge?",
+            "Обновление TrayCharge",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Information);
+        if (choice == DialogResult.Yes)
+            await InstallUpdateAsync(update);
+    }
+
+    private async Task InstallUpdateAsync(AppUpdate update)
+    {
+        if (isShuttingDown || isInstallingUpdate)
+            return;
+
+        isInstallingUpdate = true;
+        SetUpdateMenuItems();
+        string? downloadedFile = null;
+
+        try
+        {
+            downloadedFile = await ApplicationUpdater.DownloadAndVerifyAsync(update, applicationLifetime.Token);
+            if (isShuttingDown)
+                return;
+
+            ApplicationUpdater.StartReplacement(downloadedFile);
+            downloadedFile = null;
+            ExitApplication();
+        }
+        catch (Exception exception)
+        {
+            if (!isShuttingDown)
+            {
+                var cleanupError = downloadedFile is null
+                    ? null
+                    : ApplicationUpdater.DeleteDownloadedFile(downloadedFile);
+                var cleanupMessage = cleanupError is null
+                    ? string.Empty
+                    : $"\n\nНе удалось удалить временный файл: {cleanupError.Message}";
+                MessageBox.Show(
+                    $"Не удалось установить обновление. Приложение продолжит работать.\n\n{exception.Message}{cleanupMessage}\n\nСкачать вручную: https://github.com/rkfsociety/TrayCharge/releases/latest",
+                    "Обновление TrayCharge",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+        }
+        finally
+        {
+            if (!isShuttingDown)
+            {
+                isInstallingUpdate = false;
+                SetUpdateMenuItems();
+            }
+        }
     }
 
     private void ShowWindow()
@@ -171,6 +340,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         isShuttingDown = true;
         refreshTimer.Stop();
+        updateCheckTimer.Stop();
+        applicationLifetime.Cancel();
         DisposeDeviceTrayIcons();
         emptyStateIcon.Visible = false;
         emptyStateIcon.Dispose();
@@ -194,6 +365,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
             isShuttingDown = true;
             refreshTimer.Stop();
             refreshTimer.Dispose();
+            updateCheckTimer.Stop();
+            updateCheckTimer.Dispose();
+            applicationLifetime.Cancel();
+            applicationLifetime.Dispose();
             DisposeDeviceTrayIcons();
             emptyStateIcon.Dispose();
             emptyStateMenu.Dispose();
@@ -215,11 +390,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ContextMenuStrip menu,
             ToolStripMenuItem statusItem,
             ToolStripMenuItem refreshItem,
+            ToolStripMenuItem updateItem,
             Action openWindow)
         {
             this.menu = menu;
             StatusItem = statusItem;
             RefreshItem = refreshItem;
+            UpdateItem = updateItem;
             batteryIcon = CreateBatteryIcon(device.BatteryLevel);
             displayedBatteryLevel = device.BatteryLevel;
             notifyIcon = new NotifyIcon
@@ -235,6 +412,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         public ToolStripMenuItem StatusItem { get; }
         public ToolStripMenuItem RefreshItem { get; }
+        public ToolStripMenuItem UpdateItem { get; }
+
+        public void ShowBalloonTip(int timeout, string title, string message) =>
+            notifyIcon.ShowBalloonTip(timeout, title, message, ToolTipIcon.Info);
 
         public void Update(BluetoothBattery device)
         {
