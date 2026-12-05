@@ -104,7 +104,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             .ToArray();
         var summary = knownLevels.Length == 0
             ? $"Подключено устройств: {devices.Count}"
-            : $"Минимальный заряд: {knownLevels.Min()}%";
+            : $"Минимальный заряд: {knownLevels.Min()}% (устройств: {devices.Count})";
 
         statusItem.Text = summary;
         notifyIcon.Text = TrimNotifyText($"Bluetooth Battery: {summary}");
