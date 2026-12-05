@@ -8,11 +8,22 @@ namespace BluetoothBatteryTray;
 
 internal static class Program
 {
+    internal static Icon ApplicationIcon { get; } = LoadApplicationIcon();
+
     [STAThread]
     private static void Main()
     {
         ApplicationConfiguration.Initialize();
         Application.Run(new TrayApplicationContext());
+    }
+
+    private static Icon LoadApplicationIcon()
+    {
+        var executablePath = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(executablePath))
+            return Icon.ExtractAssociatedIcon(executablePath) ?? SystemIcons.Application;
+
+        return SystemIcons.Application;
     }
 }
 
@@ -44,7 +55,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         emptyStateMenu = CreateMenu(statusItem, refreshItem, updateItem);
         emptyStateIcon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = Program.ApplicationIcon,
             Text = "Bluetooth Battery",
             ContextMenuStrip = emptyStateMenu,
             Visible = true
@@ -512,6 +523,7 @@ internal sealed class BatteryWindow : Form
     public BatteryWindow()
     {
         Text = "Bluetooth Battery";
+        Icon = Program.ApplicationIcon;
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new System.Drawing.Size(520, 300);
         Size = new System.Drawing.Size(700, 420);

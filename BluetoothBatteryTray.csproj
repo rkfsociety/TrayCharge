@@ -4,6 +4,7 @@
     <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableDefaultApplicationIcon>true</EnableDefaultApplicationIcon>
+    <ApplicationIcon>Assets\TrayCharge.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Platforms>AnyCPU</Platforms>
