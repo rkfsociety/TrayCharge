@@ -312,7 +312,9 @@ internal static class ApplicationUpdater
     {
         var executablePath = GetCurrentExecutablePath();
         var scriptPath = Path.Combine(Path.GetTempPath(), $"TrayCharge-update-{Guid.NewGuid():N}.ps1");
-        var stagedPath = $"{executablePath}.{Guid.NewGuid():N}.update";
+        var executableDirectory = Path.GetDirectoryName(executablePath)
+            ?? throw new InvalidOperationException("Не удалось определить папку TrayCharge для обновления.");
+        var stagedPath = Path.Combine(executableDirectory, $"TrayCharge-{Guid.NewGuid():N}.update");
         var script = BuildReplacementScript(
             Process.GetCurrentProcess().Id,
             downloadedFile,
@@ -438,10 +440,10 @@ internal static class ApplicationUpdater
                 Wait-Process -Id $appProcessId -ErrorAction SilentlyContinue
                 Copy-Item -LiteralPath $downloadPath -Destination $stagedPath -Force -ErrorAction Stop
                 if (Test-Path -LiteralPath $targetPath) {
-                    [System.IO.File]::Replace($stagedPath, $targetPath, $null)
+                    Move-Item -LiteralPath $stagedPath -Destination $targetPath -Force -ErrorAction Stop
                 }
                 else {
-                    [System.IO.File]::Move($stagedPath, $targetPath)
+                    Move-Item -LiteralPath $stagedPath -Destination $targetPath -ErrorAction Stop
                 }
                 Start-Process -FilePath $targetPath -ErrorAction Stop | Out-Null
             }
