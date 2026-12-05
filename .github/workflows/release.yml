@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - name: Check out full history and tags
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 10.0.x
+          skip-lts-prepass: true
+
+      - name: Calculate version, commit it, and create the tag
+        id: release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .\.github\scripts\release.ps1 prepare
+
+      - name: Publish self-contained Windows executable
+        if: steps.release.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $publishDirectory = Join-Path $env:RUNNER_TEMP 'TrayCharge'
+          dotnet publish .\BluetoothBatteryTray.csproj `
+            --configuration Release `
+            --runtime win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=None `
+            -p:DebugSymbols=false `
+            -p:AssemblyName=TrayCharge `
+            "-p:Version=$env:RELEASE_VERSION" `
+            --output $publishDirectory
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $assetPath = Join-Path $publishDirectory 'TrayCharge.exe'
+          if (-not (Test-Path -LiteralPath $assetPath)) {
+            throw "Publish did not produce $assetPath"
+          }
+          "Release asset size: $((Get-Item -LiteralPath $assetPath).Length) bytes"
+
+      - name: Create release or upload a missing executable
+        if: steps.release.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assetPath = Join-Path $env:RUNNER_TEMP 'TrayCharge\TrayCharge.exe'
+          $releaseJson = gh release list --repo $env:GITHUB_REPOSITORY --limit 1000 --json tagName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $releases = @($releaseJson | ConvertFrom-Json)
+          $existing = @($releases | Where-Object { $_.tagName -eq $env:RELEASE_TAG })
+          if ($existing.Count -gt 0) {
+            gh release upload $env:RELEASE_TAG $assetPath --repo $env:GITHUB_REPOSITORY --clobber
+          }
+          else {
+            gh release create $env:RELEASE_TAG $assetPath `
+              --repo $env:GITHUB_REPOSITORY `
+              --title "TrayCharge $env:RELEASE_TAG" `
+              --generate-notes `
+              --verify-tag
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Keep only the newest versioned release and tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: .\.github\scripts\release.ps1 cleanup

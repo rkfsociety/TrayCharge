@@ -2,6 +2,12 @@
 
 Небольшое Windows-приложение для системного трея, которое показывает заряд подключённых Bluetooth-устройств.
 
+## Скачать и запустить
+
+Скачайте [последний выпуск TrayCharge](https://github.com/rkfsociety/TrayCharge/releases/latest) и дважды щёлкните `TrayCharge.exe`. Это автономная версия: отдельно устанавливать Python или .NET не нужно. Нужен 64-разрядный Windows 10/11.
+
+После запуска приложение работает в области уведомлений рядом с часами. Дважды щёлкните значок Bluetooth Battery, чтобы открыть список устройств. Правый щелчок по значку открывает меню обновления и выхода.
+
 ## Возможности
 
 - список подключённых Bluetooth и Bluetooth LE устройств;
@@ -16,7 +22,7 @@
 ## Требования
 
 - Windows 10/11;
-- .NET 8 SDK для сборки;
+- .NET 10 SDK для сборки;
 - включённый Bluetooth и подключённые устройства.
 
 ## Сборка и запуск
@@ -28,13 +34,13 @@ dotnet build BluetoothBatteryTray.csproj
 dotnet run --project BluetoothBatteryTray.csproj
 ```
 
-Для запуска собранного приложения:
+Для создания автономного `.exe` вручную:
 
 ```powershell
-.\bin\Debug\net8.0-windows10.0.22621.0\BluetoothBatteryTray.exe
+dotnet publish BluetoothBatteryTray.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:AssemblyName=TrayCharge -p:DebugType=None -p:DebugSymbols=false
 ```
 
-После запуска приложение работает в области уведомлений. Дважды щёлкните tray-иконку, чтобы открыть список. Правый щелчок открывает обновление, список и выход.
+GitHub Actions автоматически создаёт новый выпуск после каждого push в `main`. Версия повышается по сообщениям коммитов: `feat:` — minor, `BREAKING CHANGE` или `!:` — major, остальные изменения — patch. В GitHub остаются только самый новый выпуск и его тег `vMAJOR.MINOR.PATCH`; предыдущие версионные выпуски и теги удаляются автоматически.
 
 ## Ограничения
 
