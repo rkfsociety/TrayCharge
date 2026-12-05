@@ -27,6 +27,18 @@ internal static class Program
     }
 }
 
+internal enum BluetoothDeviceType
+{
+    Other,
+    Headphones,
+    Mouse,
+    Keyboard,
+    GameController,
+    Speaker,
+    Phone,
+    Watch
+}
+
 internal sealed class TrayApplicationContext : ApplicationContext
 {
     private readonly Dictionary<string, DeviceTrayIcon> deviceTrayIcons = new(StringComparer.OrdinalIgnoreCase);
@@ -395,6 +407,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         private readonly ContextMenuStrip menu;
         private Icon batteryIcon;
         private int? displayedBatteryLevel;
+        private BluetoothDeviceType displayedDeviceType;
 
         public DeviceTrayIcon(
             BluetoothBattery device,
@@ -408,8 +421,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
             StatusItem = statusItem;
             RefreshItem = refreshItem;
             UpdateItem = updateItem;
-            batteryIcon = CreateBatteryIcon(device.BatteryLevel);
+            batteryIcon = CreateDeviceIcon(device.DeviceType, device.BatteryLevel);
             displayedBatteryLevel = device.BatteryLevel;
+            displayedDeviceType = device.DeviceType;
             notifyIcon = new NotifyIcon
             {
                 Icon = batteryIcon,
@@ -430,13 +444,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         public void Update(BluetoothBattery device)
         {
-            if (displayedBatteryLevel != device.BatteryLevel)
+            if (displayedBatteryLevel != device.BatteryLevel || displayedDeviceType != device.DeviceType)
             {
-                var updatedIcon = CreateBatteryIcon(device.BatteryLevel);
+                var updatedIcon = CreateDeviceIcon(device.DeviceType, device.BatteryLevel);
                 notifyIcon.Icon = updatedIcon;
                 batteryIcon.Dispose();
                 batteryIcon = updatedIcon;
                 displayedBatteryLevel = device.BatteryLevel;
+                displayedDeviceType = device.DeviceType;
             }
 
             notifyIcon.Text = BuildDeviceTooltip(device);
@@ -464,7 +479,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         return TrimNotifyText($"{device.Name}: {level}");
     }
 
-    private static Icon CreateBatteryIcon(int? batteryLevel)
+    private static Icon CreateDeviceIcon(BluetoothDeviceType deviceType, int? batteryLevel)
     {
         using var bitmap = new Bitmap(32, 32);
         using (var graphics = Graphics.FromImage(bitmap))
@@ -472,26 +487,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.Clear(Color.Transparent);
 
-            var batteryBody = new Rectangle(5, 9, 21, 14);
-            using var darkOutline = new Pen(Color.Black, 3);
-            using var lightOutline = new Pen(Color.White, 1.5f);
-            graphics.DrawRectangle(darkOutline, batteryBody);
-            graphics.DrawRectangle(lightOutline, batteryBody);
-            graphics.FillRectangle(Brushes.White, 26, 13, 3, 6);
+            using var tilePath = CreateRoundedRectanglePath(new Rectangle(1, 1, 30, 30), 6);
+            using var tileBrush = new SolidBrush(Color.FromArgb(20, 33, 58));
+            using var tileOutline = new Pen(Color.FromArgb(110, 178, 207), 1f);
+            graphics.FillPath(tileBrush, tilePath);
+            graphics.DrawPath(tileOutline, tilePath);
 
-            var fillWidth = batteryLevel is int level
-                ? (int)Math.Round(15 * Math.Clamp(level, 0, 100) / 100d)
-                : 4;
-            var fillColor = batteryLevel switch
-            {
-                <= 20 => Color.FromArgb(245, 70, 70),
-                <= 50 => Color.FromArgb(255, 190, 60),
-                null => Color.Silver,
-                _ => Color.FromArgb(100, 220, 120)
-            };
-            using var chargeBrush = new SolidBrush(fillColor);
-            if (fillWidth > 0)
-                graphics.FillRectangle(chargeBrush, 8, 12, fillWidth, 8);
+            DrawDeviceGlyph(graphics, deviceType);
+            DrawBatteryPercentage(graphics, batteryLevel);
         }
 
         var iconHandle = bitmap.GetHicon();
@@ -504,6 +507,140 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             NativeMethods.DestroyIcon(iconHandle);
         }
+    }
+
+    private static void DrawDeviceGlyph(Graphics graphics, BluetoothDeviceType deviceType)
+    {
+        var accent = deviceType switch
+        {
+            BluetoothDeviceType.Headphones => Color.FromArgb(69, 220, 229),
+            BluetoothDeviceType.Mouse => Color.FromArgb(97, 227, 151),
+            BluetoothDeviceType.Keyboard => Color.FromArgb(255, 193, 81),
+            BluetoothDeviceType.GameController => Color.FromArgb(203, 143, 255),
+            BluetoothDeviceType.Speaker => Color.FromArgb(92, 176, 255),
+            BluetoothDeviceType.Phone => Color.FromArgb(121, 218, 183),
+            BluetoothDeviceType.Watch => Color.FromArgb(255, 158, 111),
+            _ => Color.FromArgb(190, 203, 218)
+        };
+
+        using var accentPen = new Pen(accent, 2.2f)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round
+        };
+        using var accentBrush = new SolidBrush(accent);
+        using var tileBrush = new SolidBrush(Color.FromArgb(20, 33, 58));
+
+        switch (deviceType)
+        {
+            case BluetoothDeviceType.Headphones:
+                graphics.DrawArc(accentPen, 9, 2, 14, 17, 180, 180);
+                using (var leftPad = CreateRoundedRectanglePath(new Rectangle(6, 9, 5, 9), 2))
+                    graphics.FillPath(accentBrush, leftPad);
+                using (var rightPad = CreateRoundedRectanglePath(new Rectangle(21, 9, 5, 9), 2))
+                    graphics.FillPath(accentBrush, rightPad);
+                break;
+
+            case BluetoothDeviceType.Mouse:
+                graphics.DrawEllipse(accentPen, 11, 2, 10, 17);
+                graphics.DrawLine(accentPen, 16, 3, 16, 9);
+                graphics.DrawLine(accentPen, 13, 8, 19, 8);
+                break;
+
+            case BluetoothDeviceType.Keyboard:
+                using (var keyboard = CreateRoundedRectanglePath(new Rectangle(4, 4, 24, 13), 3))
+                    graphics.FillPath(accentBrush, keyboard);
+                for (var row = 0; row < 2; row++)
+                {
+                    for (var column = 0; column < 5; column++)
+                        graphics.FillRectangle(tileBrush, 7 + column * 4, 7 + row * 4, 2, 2);
+                }
+                break;
+
+            case BluetoothDeviceType.GameController:
+                using (var controller = CreateRoundedRectanglePath(new Rectangle(5, 6, 22, 12), 5))
+                    graphics.FillPath(accentBrush, controller);
+                using (var controlPen = new Pen(Color.FromArgb(20, 33, 58), 1.5f))
+                {
+                    controlPen.StartCap = LineCap.Round;
+                    controlPen.EndCap = LineCap.Round;
+                    graphics.DrawLine(controlPen, 9, 12, 14, 12);
+                    graphics.DrawLine(controlPen, 11.5f, 9.5f, 11.5f, 14.5f);
+                }
+                graphics.FillEllipse(tileBrush, 19, 9, 2, 2);
+                graphics.FillEllipse(tileBrush, 22, 12, 2, 2);
+                break;
+
+            case BluetoothDeviceType.Speaker:
+                graphics.FillPolygon(accentBrush,
+                [
+                    new Point(6, 9), new Point(11, 9), new Point(17, 5),
+                    new Point(17, 17), new Point(11, 13), new Point(6, 13)
+                ]);
+                graphics.DrawArc(accentPen, 14, 5, 11, 12, -60, 120);
+                break;
+
+            case BluetoothDeviceType.Phone:
+                using (var phone = CreateRoundedRectanglePath(new Rectangle(11, 2, 10, 17), 2))
+                    graphics.FillPath(accentBrush, phone);
+                graphics.FillRectangle(tileBrush, 13, 5, 6, 10);
+                graphics.FillEllipse(tileBrush, 15, 16, 2, 1);
+                break;
+
+            case BluetoothDeviceType.Watch:
+                graphics.FillRectangle(accentBrush, 12, 2, 8, 4);
+                graphics.FillRectangle(accentBrush, 12, 15, 8, 4);
+                using (var watch = CreateRoundedRectanglePath(new Rectangle(9, 5, 14, 12), 3))
+                    graphics.FillPath(accentBrush, watch);
+                graphics.FillRectangle(tileBrush, 12, 8, 8, 6);
+                break;
+
+            default:
+                graphics.DrawEllipse(accentPen, 13, 3, 6, 6);
+                graphics.DrawEllipse(accentPen, 5, 10, 6, 6);
+                graphics.DrawEllipse(accentPen, 21, 10, 6, 6);
+                graphics.DrawLine(accentPen, 13, 10, 10, 12);
+                graphics.DrawLine(accentPen, 19, 10, 22, 12);
+                break;
+        }
+    }
+
+    private static void DrawBatteryPercentage(Graphics graphics, int? batteryLevel)
+    {
+        var backgroundColor = batteryLevel switch
+        {
+            <= 20 => Color.FromArgb(191, 55, 59),
+            <= 50 => Color.FromArgb(189, 120, 35),
+            null => Color.FromArgb(84, 99, 117),
+            _ => Color.FromArgb(40, 151, 91)
+        };
+        var label = batteryLevel is int percentage ? $"{percentage}%" : "--";
+        var fontSize = label.Length >= 4 ? 11f : 13f;
+        using var labelPath = CreateRoundedRectanglePath(new Rectangle(1, 18, 30, 13), 3);
+        using var labelBrush = new SolidBrush(backgroundColor);
+        using var font = new Font("Segoe UI", fontSize, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var format = new StringFormat
+        {
+            Alignment = StringAlignment.Center,
+            LineAlignment = StringAlignment.Center,
+            FormatFlags = StringFormatFlags.NoWrap
+        };
+
+        graphics.FillPath(labelBrush, labelPath);
+        graphics.DrawString(label, font, Brushes.White, new RectangleF(1, 18, 30, 13), format);
+    }
+
+    private static GraphicsPath CreateRoundedRectanglePath(Rectangle bounds, int radius)
+    {
+        var path = new GraphicsPath();
+        var diameter = radius * 2;
+        path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 180, 90);
+        path.AddArc(bounds.Right - diameter, bounds.Top, diameter, diameter, 270, 90);
+        path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(bounds.Left, bounds.Bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+        return path;
     }
 
     private static class NativeMethods
@@ -620,7 +757,12 @@ internal sealed class BatteryWindow : Form
     }
 }
 
-internal sealed record BluetoothBattery(string Id, string Name, string Kind, int? BatteryLevel);
+internal sealed record BluetoothBattery(
+    string Id,
+    string Name,
+    string Kind,
+    int? BatteryLevel,
+    BluetoothDeviceType DeviceType);
 
 internal static class BluetoothBatteryReader
 {
@@ -634,9 +776,9 @@ internal static class BluetoothBatteryReader
     public static async Task<IReadOnlyList<BluetoothBattery>> ReadAsync()
     {
         var results = new Dictionary<string, BluetoothBattery>(StringComparer.OrdinalIgnoreCase);
-        var batteryLevels = BluetoothPnPBatteryReader.ReadBatteryLevelsByAddress();
-        await ReadSelectorAsync(BluetoothDevice.GetDeviceSelector(), "Bluetooth", results, batteryLevels);
-        await ReadSelectorAsync(BluetoothLEDevice.GetDeviceSelector(), "Bluetooth LE", results, batteryLevels);
+        var pnpDevices = BluetoothPnPBatteryReader.ReadDevicesByAddress();
+        await ReadSelectorAsync(BluetoothDevice.GetDeviceSelector(), "Bluetooth", results, pnpDevices);
+        await ReadSelectorAsync(BluetoothLEDevice.GetDeviceSelector(), "Bluetooth LE", results, pnpDevices);
         return results.Values.OrderBy(device => device.Name).ToArray();
     }
 
@@ -644,7 +786,7 @@ internal static class BluetoothBatteryReader
         string selector,
         string kind,
         IDictionary<string, BluetoothBattery> results,
-        IReadOnlyDictionary<string, int> batteryLevels)
+        IReadOnlyDictionary<string, BluetoothPnPDeviceInfo> pnpDevices)
     {
         var devices = await DeviceInformation.FindAllAsync(selector, BatteryProperties);
         foreach (var device in devices)
@@ -654,17 +796,64 @@ internal static class BluetoothBatteryReader
 
             var battery = ReadBattery(device);
             var address = ReadBluetoothAddress(device);
-            if (battery is null
-                && address is not null
-                && batteryLevels.TryGetValue(address, out var pnpBatteryLevel))
-            {
-                battery = pnpBatteryLevel;
-            }
+            var pnpInfo = address is not null && pnpDevices.TryGetValue(address, out var foundInfo)
+                ? foundInfo
+                : null;
+            battery ??= pnpInfo?.BatteryLevel;
+            var deviceType = DetermineDeviceType(pnpInfo?.CategoryIds ?? [], device.Name);
 
             var key = device.Id;
-            results[key] = new BluetoothBattery(key, device.Name, kind, battery);
+            results[key] = new BluetoothBattery(key, device.Name, kind, battery, deviceType);
         }
     }
+
+    private static BluetoothDeviceType DetermineDeviceType(IReadOnlyCollection<string> categoryIds, string name)
+    {
+        if (HasCategory(categoryIds, "Headphone", "Headset", "Earbud")
+            || NameContains(name, "headphone", "headset", "earbud", "earphone", "buds", "freeclip", "freebuds", "airpod", "науш"))
+        {
+            return BluetoothDeviceType.Headphones;
+        }
+
+        if (HasCategory(categoryIds, "Input.Mouse")
+            || NameContains(name, "mouse", "мыш", "trackpad", "трекпад"))
+        {
+            return BluetoothDeviceType.Mouse;
+        }
+
+        if (HasCategory(categoryIds, "Input.Keyboard")
+            || NameContains(name, "keyboard", "клавиат"))
+        {
+            return BluetoothDeviceType.Keyboard;
+        }
+
+        if (HasCategory(categoryIds, "Gamepad", "Gaming", "Joystick", "Controller")
+            || NameContains(name, "gamepad", "controller", "xbox", "dualsense", "dualshock", "джойстик", "геймпад", "контроллер"))
+        {
+            return BluetoothDeviceType.GameController;
+        }
+
+        if (HasCategory(categoryIds, "Audio.Speaker", "Speaker")
+            || NameContains(name, "speaker", "soundbar", "loudspeaker", "колонк"))
+        {
+            return BluetoothDeviceType.Speaker;
+        }
+
+        if (HasCategory(categoryIds, "Watch") || NameContains(name, "watch", "smartwatch", "часы"))
+            return BluetoothDeviceType.Watch;
+
+        if (HasCategory(categoryIds, "Phone") || NameContains(name, "phone", "телефон", "смартфон"))
+            return BluetoothDeviceType.Phone;
+
+        return BluetoothDeviceType.Other;
+    }
+
+    private static bool HasCategory(IEnumerable<string> categoryIds, params string[] fragments) =>
+        categoryIds.Any(category => fragments.Any(fragment =>
+            category.Contains(fragment, StringComparison.OrdinalIgnoreCase)));
+
+    private static bool NameContains(string name, params string[] fragments) =>
+        fragments.Any(fragment => name.Contains(fragment, StringComparison.OrdinalIgnoreCase));
 
     private static string? ReadBluetoothAddress(DeviceInformation device)
     {

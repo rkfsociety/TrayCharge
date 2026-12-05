@@ -5,12 +5,15 @@ using Microsoft.Win32.SafeHandles;
 
 namespace BluetoothBatteryTray;
 
+internal sealed record BluetoothPnPDeviceInfo(int? BatteryLevel, string[] CategoryIds);
+
 internal static class BluetoothPnPBatteryReader
 {
     private const uint DigcfPresent = 0x00000002;
     private const uint DigcfAllClasses = 0x00000004;
     private const uint DevpropTypeByte = 0x00000003;
     private const uint DevpropTypeString = 0x00000012;
+    private const uint DevpropTypeStringList = 0x00002012;
     private const int ErrorNoMoreItems = 259;
     private const int ErrorNotFound = 1168;
 
@@ -20,16 +23,19 @@ internal static class BluetoothPnPBatteryReader
     private static readonly DevPropKey BluetoothAddressKey = new(
         new Guid("2BD67D8B-8BEB-48D5-87E0-6CDA3428040A"),
         1);
+    private static readonly DevPropKey DeviceContainerCategoryKey = new(
+        new Guid("78C34FC8-104A-4ACA-9EA4-524D52996E57"),
+        90);
 
-    public static IReadOnlyDictionary<string, int> ReadBatteryLevelsByAddress()
+    public static IReadOnlyDictionary<string, BluetoothPnPDeviceInfo> ReadDevicesByAddress()
     {
-        var results = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var results = new Dictionary<string, BluetoothPnPDeviceInfo>(StringComparer.OrdinalIgnoreCase);
         ReadEnumerator("BTHENUM", results);
         ReadEnumerator("BTHLE", results);
         return results;
     }
 
-    private static void ReadEnumerator(string enumerator, IDictionary<string, int> results)
+    private static void ReadEnumerator(string enumerator, IDictionary<string, BluetoothPnPDeviceInfo> results)
     {
         var rawDeviceInfoSet = SetupDiGetClassDevsW(
             IntPtr.Zero,
@@ -55,14 +61,29 @@ internal static class BluetoothPnPBatteryReader
                 throw new Win32Exception(error, $"Не удалось прочитать список Bluetooth-устройств {enumerator}.");
             }
 
-            if (!TryReadByteProperty(deviceInfoSet, ref deviceInfo, BatteryLevelKey, out var batteryLevel)
-                || batteryLevel > 100
-                || !TryReadBluetoothAddress(deviceInfoSet, ref deviceInfo, out var address))
-            {
+            int? batteryLevel = TryReadByteProperty(deviceInfoSet, ref deviceInfo, BatteryLevelKey, out var rawBatteryLevel)
+                && rawBatteryLevel <= 100
+                    ? rawBatteryLevel
+                    : null;
+            if (!TryReadBluetoothAddress(deviceInfoSet, ref deviceInfo, out var address))
                 continue;
-            }
 
-            results[address] = batteryLevel;
+            var categoryIds = TryReadCategoryIds(deviceInfoSet, ref deviceInfo, out var foundCategoryIds)
+                ? foundCategoryIds
+                : [];
+            if (batteryLevel is null && categoryIds.Length == 0)
+                continue;
+
+            if (results.TryGetValue(address, out var existing))
+            {
+                results[address] = new BluetoothPnPDeviceInfo(
+                    existing.BatteryLevel ?? batteryLevel,
+                    existing.CategoryIds.Concat(categoryIds).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+            }
+            else
+            {
+                results[address] = new BluetoothPnPDeviceInfo(batteryLevel, categoryIds);
+            }
         }
     }
 
@@ -107,6 +128,27 @@ internal static class BluetoothPnPBatteryReader
 
         var rawAddress = Encoding.Unicode.GetString(buffer, 0, (int)requiredSize).TrimEnd('\0');
         return TryNormalizeAddress(rawAddress, out address);
+    }
+
+    private static bool TryReadCategoryIds(
+        SafeDeviceInfoSetHandle deviceInfoSet,
+        ref SpDevInfoData deviceInfo,
+        out string[] categoryIds)
+    {
+        var buffer = new byte[2_048];
+        if (!TryReadProperty(deviceInfoSet, ref deviceInfo, DeviceContainerCategoryKey, buffer, out var propertyType, out var requiredSize)
+            || propertyType != DevpropTypeStringList
+            || requiredSize < 2
+            || requiredSize > buffer.Length
+            || requiredSize % 2 != 0)
+        {
+            categoryIds = [];
+            return false;
+        }
+
+        var rawCategories = Encoding.Unicode.GetString(buffer, 0, (int)requiredSize);
+        categoryIds = rawCategories.Split('\0', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return categoryIds.Length > 0;
     }
 
     private static bool TryNormalizeAddress(string rawAddress, out string address)
