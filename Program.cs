@@ -689,6 +689,22 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
+    private static readonly IReadOnlyDictionary<char, string[]> BatteryLabelGlyphs = new Dictionary<char, string[]>
+    {
+        ['0'] = ["111", "101", "101", "101", "111"],
+        ['1'] = ["010", "110", "010", "010", "111"],
+        ['2'] = ["111", "001", "111", "100", "111"],
+        ['3'] = ["111", "001", "111", "001", "111"],
+        ['4'] = ["101", "101", "111", "001", "001"],
+        ['5'] = ["111", "100", "111", "001", "111"],
+        ['6'] = ["111", "100", "111", "101", "111"],
+        ['7'] = ["111", "001", "010", "010", "010"],
+        ['8'] = ["111", "101", "111", "101", "111"],
+        ['9'] = ["111", "101", "111", "001", "111"],
+        ['%'] = ["101", "001", "010", "100", "101"],
+        ['-'] = ["000", "000", "111", "000", "000"]
+    };
+
     private static void DrawBatteryPercentage(Graphics graphics, int? batteryLevel)
     {
         var backgroundColor = batteryLevel switch
@@ -699,19 +715,41 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _ => Color.FromArgb(40, 151, 91)
         };
         var label = batteryLevel is int percentage ? $"{percentage}%" : "--";
-        var fontSize = label.Length >= 4 ? 11f : 13f;
         using var labelPath = CreateRoundedRectanglePath(new Rectangle(1, 18, 30, 13), 3);
         using var labelBrush = new SolidBrush(backgroundColor);
-        using var font = new Font("Segoe UI", fontSize, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var format = new StringFormat
-        {
-            Alignment = StringAlignment.Center,
-            LineAlignment = StringAlignment.Center,
-            FormatFlags = StringFormatFlags.NoWrap
-        };
+        using var textBrush = new SolidBrush(Color.White);
 
         graphics.FillPath(labelBrush, labelPath);
-        graphics.DrawString(label, font, Brushes.White, new RectangleF(1, 18, 30, 13), format);
+
+        const int pixelSize = 2;
+        const int characterWidth = 3 * pixelSize;
+        const int characterSpacing = pixelSize;
+        const int glyphHeight = 5 * pixelSize;
+        var textWidth = label.Length * characterWidth + (label.Length - 1) * characterSpacing;
+        var x = (32 - textWidth) / 2;
+        var y = 20 + (10 - glyphHeight) / 2;
+
+        foreach (var character in label)
+        {
+            var glyph = BatteryLabelGlyphs[character];
+            for (var row = 0; row < glyph.Length; row++)
+            {
+                for (var column = 0; column < glyph[row].Length; column++)
+                {
+                    if (glyph[row][column] == '1')
+                    {
+                        graphics.FillRectangle(
+                            textBrush,
+                            x + column * pixelSize,
+                            y + row * pixelSize,
+                            pixelSize,
+                            pixelSize);
+                    }
+                }
+            }
+
+            x += characterWidth + characterSpacing;
+        }
     }
 
     private static GraphicsPath CreateRoundedRectanglePath(Rectangle bounds, int radius)
