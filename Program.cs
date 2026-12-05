@@ -615,21 +615,24 @@ internal static class BluetoothBatteryReader
     private static readonly string[] BatteryProperties =
     {
         "System.Devices.BatteryLife",
-        "System.Devices.Aep.IsConnected"
+        "System.Devices.Aep.IsConnected",
+        "System.Devices.Aep.DeviceAddress"
     };
 
     public static async Task<IReadOnlyList<BluetoothBattery>> ReadAsync()
     {
         var results = new Dictionary<string, BluetoothBattery>(StringComparer.OrdinalIgnoreCase);
-        await ReadSelectorAsync(BluetoothDevice.GetDeviceSelector(), "Bluetooth", results);
-        await ReadSelectorAsync(BluetoothLEDevice.GetDeviceSelector(), "Bluetooth LE", results);
+        var batteryLevels = BluetoothPnPBatteryReader.ReadBatteryLevelsByAddress();
+        await ReadSelectorAsync(BluetoothDevice.GetDeviceSelector(), "Bluetooth", results, batteryLevels);
+        await ReadSelectorAsync(BluetoothLEDevice.GetDeviceSelector(), "Bluetooth LE", results, batteryLevels);
         return results.Values.OrderBy(device => device.Name).ToArray();
     }
 
     private static async Task ReadSelectorAsync(
         string selector,
         string kind,
-        IDictionary<string, BluetoothBattery> results)
+        IDictionary<string, BluetoothBattery> results,
+        IReadOnlyDictionary<string, int> batteryLevels)
     {
         var devices = await DeviceInformation.FindAllAsync(selector, BatteryProperties);
         foreach (var device in devices)
@@ -638,9 +641,46 @@ internal static class BluetoothBatteryReader
                 continue;
 
             var battery = ReadBattery(device);
+            var address = ReadBluetoothAddress(device);
+            if (battery is null
+                && address is not null
+                && batteryLevels.TryGetValue(address, out var pnpBatteryLevel))
+            {
+                battery = pnpBatteryLevel;
+            }
+
             var key = device.Id;
             results[key] = new BluetoothBattery(key, device.Name, kind, battery);
         }
+    }
+
+    private static string? ReadBluetoothAddress(DeviceInformation device)
+    {
+        if (device.Properties.TryGetValue("System.Devices.Aep.DeviceAddress", out var value)
+            && value is string reportedAddress
+            && TryNormalizeBluetoothAddress(reportedAddress, out var normalizedAddress))
+        {
+            return normalizedAddress;
+        }
+
+        var id = device.Id;
+        var separator = id.LastIndexOf('-');
+        return separator >= 0 && TryNormalizeBluetoothAddress(id[(separator + 1)..], out normalizedAddress)
+            ? normalizedAddress
+            : null;
+    }
+
+    private static bool TryNormalizeBluetoothAddress(string rawAddress, out string address)
+    {
+        var hexDigits = rawAddress.Where(Uri.IsHexDigit).ToArray();
+        if (hexDigits.Length == 12)
+        {
+            address = new string(hexDigits).ToUpperInvariant();
+            return true;
+        }
+
+        address = string.Empty;
+        return false;
     }
 
     private static bool IsConnected(DeviceInformation device)
