@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -13,7 +14,8 @@ internal sealed record AppUpdate(
     string TagName,
     string DownloadUrl,
     string Sha256Digest,
-    long AssetSize);
+    long AssetSize,
+    bool UseGitHubCli);
 
 internal static class ApplicationUpdater
 {
@@ -38,14 +40,7 @@ internal static class ApplicationUpdater
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl);
-        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        response.EnsureSuccessStatusCode();
-
-        await using var responseStream = await response.Content.ReadAsStreamAsync(timeout.Token);
-        var release = await JsonSerializer.DeserializeAsync<GitHubReleaseResponse>(
-            responseStream,
-            cancellationToken: timeout.Token);
+        var (release, useGitHubCli) = await GetLatestReleaseAsync(timeout.Token);
 
         if (release is null || !TryParseVersionTag(release.TagName, out var releaseVersion))
             throw new InvalidDataException("GitHub вернул некорректную версию релиза.");
@@ -72,7 +67,132 @@ internal static class ApplicationUpdater
             throw new InvalidDataException("GitHub вернул недопустимую ссылку на файл обновления.");
         }
 
-        return new AppUpdate(releaseVersion, tagName, downloadUri.AbsoluteUri, digest, asset.Size);
+        return new AppUpdate(releaseVersion, tagName, downloadUri.AbsoluteUri, digest, asset.Size, useGitHubCli);
+    }
+
+    private static async Task<(GitHubReleaseResponse Release, bool UseGitHubCli)> GetLatestReleaseAsync(
+        CancellationToken cancellationToken)
+    {
+        string? cliError = null;
+        GitHubCliResult? cliResult = null;
+        try
+        {
+            cliResult = await TryRunGitHubCliAsync(
+                ["api", "repos/rkfsociety/TrayCharge/releases/latest"],
+                TimeSpan.FromSeconds(15),
+                cancellationToken);
+        }
+        catch (TimeoutException exception)
+        {
+            cliError = exception.Message;
+        }
+
+        if (cliResult is { ExitCode: 0 })
+            return (DeserializeGitHubRelease(cliResult.StandardOutput), true);
+
+        if (cliResult is not null)
+            cliError = string.IsNullOrWhiteSpace(cliResult.StandardError)
+                ? $"GitHub CLI завершился с кодом {cliResult.ExitCode}."
+                : cliResult.StandardError.Trim();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl);
+        using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            var cliDetails = string.IsNullOrWhiteSpace(cliError)
+                ? "GitHub CLI не найден или не авторизован."
+                : $"GitHub CLI: {cliError}";
+            throw new InvalidOperationException(
+                $"GitHub вернул 404. Репозиторий может быть приватным. Для приватного релиза установите GitHub CLI, выполните `gh auth login` под аккаунтом с доступом и повторите проверку. {cliDetails}");
+        }
+
+        response.EnsureSuccessStatusCode();
+        await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var release = await JsonSerializer.DeserializeAsync<GitHubReleaseResponse>(
+            responseStream,
+            cancellationToken: cancellationToken)
+            ?? throw new InvalidDataException("GitHub вернул пустой ответ о релизе.");
+
+        return (release, false);
+    }
+
+    private static GitHubReleaseResponse DeserializeGitHubRelease(string json) =>
+        JsonSerializer.Deserialize<GitHubReleaseResponse>(json)
+        ?? throw new InvalidDataException("GitHub CLI вернул пустой ответ о релизе.");
+
+    private static async Task<GitHubCliResult?> TryRunGitHubCliAsync(
+        IReadOnlyList<string> arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "gh",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        foreach (var argument in arguments)
+            startInfo.ArgumentList.Add(argument);
+
+        Process process;
+        try
+        {
+            process = Process.Start(startInfo)
+                ?? throw new InvalidOperationException("Не удалось запустить GitHub CLI.");
+        }
+        catch (Win32Exception exception) when (exception.NativeErrorCode is 2 or 3)
+        {
+            return null;
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+
+        using (process)
+        using (var commandTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            commandTimeout.CancelAfter(timeout);
+            var standardOutputTask = process.StandardOutput.ReadToEndAsync();
+            var standardErrorTask = process.StandardError.ReadToEndAsync();
+
+            try
+            {
+                await process.WaitForExitAsync(commandTimeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!process.HasExited)
+                {
+                    try
+                    {
+                        process.Kill(entireProcessTree: true);
+                    }
+                    catch (InvalidOperationException) when (process.HasExited)
+                    {
+                        Debug.WriteLine("GitHub CLI exited while cancellation was being applied.");
+                    }
+                }
+
+                await process.WaitForExitAsync(CancellationToken.None);
+                await Task.WhenAll(standardOutputTask, standardErrorTask);
+                if (cancellationToken.IsCancellationRequested)
+                    throw;
+
+                throw new TimeoutException($"GitHub CLI не ответил за {timeout.TotalSeconds:0} секунд.");
+            }
+
+            await Task.WhenAll(standardOutputTask, standardErrorTask);
+            return new GitHubCliResult(
+                process.ExitCode,
+                standardOutputTask.Result,
+                standardErrorTask.Result);
+        }
     }
 
     public static async Task<string> DownloadAndVerifyAsync(AppUpdate update, CancellationToken cancellationToken)
@@ -83,6 +203,33 @@ internal static class ApplicationUpdater
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromMinutes(15));
+
+            if (update.UseGitHubCli)
+            {
+                var result = await TryRunGitHubCliAsync(
+                    [
+                        "release", "download", update.TagName,
+                        "--repo", "rkfsociety/TrayCharge",
+                        "--pattern", AssetName,
+                        "--output", downloadPath
+                    ],
+                    TimeSpan.FromMinutes(15),
+                    timeout.Token);
+
+                if (result is null)
+                    throw new InvalidOperationException("GitHub CLI исчез во время загрузки обновления.");
+                if (result.ExitCode != 0)
+                {
+                    var cliError = string.IsNullOrWhiteSpace(result.StandardError)
+                        ? $"Код выхода: {result.ExitCode}"
+                        : result.StandardError.Trim();
+                    throw new InvalidOperationException(
+                        $"GitHub CLI не смог скачать приватный релиз. Проверьте, что `gh auth status` показывает аккаунт с доступом к репозиторию. {cliError}");
+                }
+
+                await VerifyDownloadedFileAsync(downloadPath, update, timeout.Token);
+                return downloadPath;
+            }
 
             using var response = await httpClient.GetAsync(
                 update.DownloadUrl,
@@ -138,6 +285,27 @@ internal static class ApplicationUpdater
 
             throw;
         }
+    }
+
+    private static async Task VerifyDownloadedFileAsync(
+        string downloadPath,
+        AppUpdate update,
+        CancellationToken cancellationToken)
+    {
+        var file = new FileInfo(downloadPath);
+        if (!file.Exists || file.Length != update.AssetSize || file.Length > MaximumAssetSize)
+            throw new InvalidDataException("Размер файла, скачанного через GitHub CLI, не совпадает с релизом.");
+
+        await using var stream = new FileStream(
+            downloadPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: 81_920,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var actualDigest = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken));
+        if (!actualDigest.Equals(update.Sha256Digest, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Контрольная сумма файла, скачанного через GitHub CLI, не совпала с релизом.");
     }
 
     public static void StartReplacement(string downloadedFile)
@@ -312,6 +480,8 @@ internal static class ApplicationUpdater
             return exception;
         }
     }
+
+    private sealed record GitHubCliResult(int ExitCode, string StandardOutput, string StandardError);
 
     private sealed class GitHubReleaseResponse
     {
