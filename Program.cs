@@ -714,20 +714,20 @@ internal sealed class TrayApplicationContext : ApplicationContext
             null => Color.FromArgb(84, 99, 117),
             _ => Color.FromArgb(40, 151, 91)
         };
-        var label = batteryLevel is int percentage ? $"{percentage}%" : "--";
-        using var labelPath = CreateRoundedRectanglePath(new Rectangle(1, 18, 30, 13), 3);
+        var label = batteryLevel is int percentage ? percentage.ToString() : "--";
+        using var labelPath = CreateRoundedRectanglePath(new Rectangle(1, 16, 30, 15), 3);
         using var labelBrush = new SolidBrush(backgroundColor);
         using var textBrush = new SolidBrush(Color.White);
 
         graphics.FillPath(labelBrush, labelPath);
 
-        const int pixelSize = 2;
+        const int pixelSize = 3;
         const int characterWidth = 3 * pixelSize;
-        const int characterSpacing = pixelSize;
+        const int characterSpacing = 1;
         const int glyphHeight = 5 * pixelSize;
         var textWidth = label.Length * characterWidth + (label.Length - 1) * characterSpacing;
         var x = (32 - textWidth) / 2;
-        var y = 20 + (10 - glyphHeight) / 2;
+        var y = 16 + (15 - glyphHeight) / 2;
 
         foreach (var character in label)
         {
