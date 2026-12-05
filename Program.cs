@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -13,9 +14,91 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        if (!StartInstalledCopy())
+            return;
+
         ApplicationConfiguration.Initialize();
         Application.Run(new TrayApplicationContext());
     }
+
+    private static bool StartInstalledCopy()
+    {
+        var assemblyName = typeof(Program).Assembly.GetName().Name;
+        var bundledAssemblyPath = Path.Combine(AppContext.BaseDirectory, "TrayCharge.dll");
+        if (!string.Equals(assemblyName, "TrayCharge", StringComparison.Ordinal)
+            || File.Exists(bundledAssemblyPath))
+        {
+            return true;
+        }
+
+        var sourcePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+        {
+            MessageBox.Show(
+                "Не удалось определить файл TrayCharge для установки в AppData.",
+                "TrayCharge",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return false;
+        }
+
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(localAppData))
+        {
+            MessageBox.Show(
+                "Windows не предоставила путь к локальной папке AppData.",
+                "TrayCharge",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return false;
+        }
+
+        var installDirectory = Path.Combine(localAppData, "TrayCharge");
+        var installedPath = Path.Combine(installDirectory, "TrayCharge.exe");
+        if (PathsEqual(sourcePath, installedPath))
+            return true;
+
+        try
+        {
+            Directory.CreateDirectory(installDirectory);
+            var stagedPath = Path.Combine(installDirectory, $"TrayCharge.{Guid.NewGuid():N}.install");
+            try
+            {
+                File.Copy(sourcePath, stagedPath);
+                if (File.Exists(installedPath))
+                    File.Replace(stagedPath, installedPath, destinationBackupFileName: null);
+                else
+                    File.Move(stagedPath, installedPath);
+            }
+            finally
+            {
+                if (File.Exists(stagedPath))
+                    File.Delete(stagedPath);
+            }
+
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = installedPath,
+                WorkingDirectory = installDirectory,
+                UseShellExecute = true
+            };
+            using var process = Process.Start(startInfo)
+                ?? throw new InvalidOperationException("Не удалось запустить установленную копию TrayCharge.");
+            return false;
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(
+                $"Не удалось установить TrayCharge в AppData и запустить его оттуда. Закройте уже запущенную копию и попробуйте снова.\n\n{exception.Message}",
+                "TrayCharge",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return false;
+        }
+    }
+
+    private static bool PathsEqual(string firstPath, string secondPath) =>
+        string.Equals(Path.GetFullPath(firstPath), Path.GetFullPath(secondPath), StringComparison.OrdinalIgnoreCase);
 
     private static Icon LoadApplicationIcon()
     {

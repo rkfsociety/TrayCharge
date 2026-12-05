@@ -312,10 +312,12 @@ internal static class ApplicationUpdater
     {
         var executablePath = GetCurrentExecutablePath();
         var scriptPath = Path.Combine(Path.GetTempPath(), $"TrayCharge-update-{Guid.NewGuid():N}.ps1");
+        var stagedPath = $"{executablePath}.{Guid.NewGuid():N}.update";
         var script = BuildReplacementScript(
             Process.GetCurrentProcess().Id,
             downloadedFile,
             executablePath,
+            stagedPath,
             scriptPath,
             LatestReleasePageUrl);
 
@@ -419,6 +421,7 @@ internal static class ApplicationUpdater
         int processId,
         string downloadedFile,
         string executablePath,
+        string stagedPath,
         string scriptPath,
         string releasePageUrl)
     {
@@ -427,14 +430,19 @@ internal static class ApplicationUpdater
             $appProcessId = {{processId}}
             $downloadPath = {{ToPowerShellLiteral(downloadedFile)}}
             $targetPath = {{ToPowerShellLiteral(executablePath)}}
+            $stagedPath = {{ToPowerShellLiteral(stagedPath)}}
             $scriptPath = {{ToPowerShellLiteral(scriptPath)}}
             $releasePageUrl = {{ToPowerShellLiteral(releasePageUrl)}}
-            $stagedPath = "$targetPath.update"
 
             try {
                 Wait-Process -Id $appProcessId -ErrorAction SilentlyContinue
                 Copy-Item -LiteralPath $downloadPath -Destination $stagedPath -Force -ErrorAction Stop
-                Move-Item -LiteralPath $stagedPath -Destination $targetPath -Force -ErrorAction Stop
+                if (Test-Path -LiteralPath $targetPath) {
+                    [System.IO.File]::Replace($stagedPath, $targetPath, $null)
+                }
+                else {
+                    [System.IO.File]::Move($stagedPath, $targetPath)
+                }
                 Start-Process -FilePath $targetPath -ErrorAction Stop | Out-Null
             }
             catch {
