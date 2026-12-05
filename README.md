@@ -52,6 +52,8 @@ dotnet publish BluetoothBatteryTray.csproj -c Release -r win-x64 --self-containe
 
 GitHub Actions автоматически создаёт выпуск после каждого push в `main`, используя версию из `Directory.Build.props`. Перед push версия повышается в исходниках по SemVer: `feat:` — minor, `BREAKING CHANGE` или `!:` — major, остальные изменения — patch. Workflow не изменяет версию проекта. В GitHub остаются только самый новый выпуск и его тег `vMAJOR.MINOR.PATCH`; предыдущие версионные выпуски и теги удаляются автоматически.
 
+Перед push в `main` настроенный `pre-push` hook проверяет версию. Если она не выше последнего стабильного тега, hook сам повышает версию, создаёт commit и останавливает текущую попытку push; повторите push, чтобы отправить изменения вместе с commit версии. В новом клоне активируйте hook командой `git config core.hooksPath .githooks`.
+
 ## Ограничения
 
 Приложение использует стандартные Windows API для Bluetooth, PnP и HID. Для USB-радиоприёмников заряд запрашивается через документированные для модели read-only HID status-команды. Приложение не устанавливает драйверы.

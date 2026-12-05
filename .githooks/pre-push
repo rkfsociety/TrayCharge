@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+remote_name=${1:-}
+if [ -z "$remote_name" ]; then
+    echo "pre-push: missing remote name" >&2
+    exit 1
+fi
+
+remote_main_sha=$(awk '$3 == "refs/heads/main" { print $4; found = 1; exit } END { if (!found) exit 1 }') || {
+    exit 0
+}
+
+repo_root=$(git rev-parse --show-toplevel)
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+    -File "$repo_root/.github/scripts/ensure-version-before-push.ps1" \
+    -RemoteName "$remote_name" \
+    -RemoteMainSha "$remote_main_sha"
