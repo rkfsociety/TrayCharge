@@ -191,6 +191,9 @@ function Invoke-Prepare {
         return
     }
 
+    Invoke-Git config user.name 'github-actions[bot]' | Out-Null
+    Invoke-Git config user.email '41898282+github-actions[bot]@users.noreply.github.com' | Out-Null
+
     if ($nextVersion -ne $currentVersion) {
         $updatedProps = [regex]::Replace(
             $propsContent,
@@ -204,8 +207,6 @@ function Invoke-Prepare {
             [System.Text.UTF8Encoding]::new($false)
         )
 
-        Invoke-Git config user.name 'github-actions[bot]' | Out-Null
-        Invoke-Git config user.email '41898282+github-actions[bot]@users.noreply.github.com' | Out-Null
         Invoke-Git add -- $propsPath | Out-Null
         Invoke-Git diff --cached --check | Out-Null
         Invoke-Git commit -m "chore(release): v$nextVersion" | Out-Host
