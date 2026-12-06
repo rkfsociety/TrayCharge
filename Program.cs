@@ -788,7 +788,16 @@ internal static class BatteryDeviceReader
     public static async Task<IReadOnlyList<BatteryDevice>> ReadAsync()
     {
         var results = new Dictionary<string, BatteryDevice>(StringComparer.OrdinalIgnoreCase);
-        var pnpDevices = BluetoothPnPBatteryReader.ReadDevicesByAddress();
+        IReadOnlyDictionary<string, BluetoothPnPDeviceInfo> pnpDevices;
+        try
+        {
+            pnpDevices = BluetoothPnPBatteryReader.ReadDevicesByAddress(message => Debug.WriteLine(message));
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"Bluetooth PnP enrichment failed; continuing without PnP data: {exception}");
+            pnpDevices = new Dictionary<string, BluetoothPnPDeviceInfo>(StringComparer.OrdinalIgnoreCase);
+        }
         await ReadSelectorAsync(BluetoothDevice.GetDeviceSelector(), "Bluetooth", results, pnpDevices);
         await ReadSelectorAsync(BluetoothLEDevice.GetDeviceSelector(), "Bluetooth LE", results, pnpDevices);
         var radioDevices = await Task.Run(RadioBatteryReader.ReadDevices);

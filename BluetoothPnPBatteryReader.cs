@@ -27,11 +27,35 @@ internal static class BluetoothPnPBatteryReader
         new Guid("78C34FC8-104A-4ACA-9EA4-524D52996E57"),
         90);
 
-    public static IReadOnlyDictionary<string, BluetoothPnPDeviceInfo> ReadDevicesByAddress()
+    public static IReadOnlyDictionary<string, BluetoothPnPDeviceInfo> ReadDevicesByAddress(Action<string>? warning = null)
     {
         var results = new Dictionary<string, BluetoothPnPDeviceInfo>(StringComparer.OrdinalIgnoreCase);
-        ReadEnumerator("BTHENUM", results);
-        ReadEnumerator("BTHLE", results);
+        Exception? classicError = null;
+        Exception? lowEnergyError = null;
+
+        try
+        {
+            ReadEnumerator("BTHENUM", results);
+        }
+        catch (Exception exception)
+        {
+            classicError = exception;
+            warning?.Invoke($"Не удалось перечислить Bluetooth PnP-устройства BTHENUM: {exception.Message}");
+        }
+
+        try
+        {
+            ReadEnumerator("BTHLE", results);
+        }
+        catch (Exception exception)
+        {
+            lowEnergyError = exception;
+            warning?.Invoke($"Не удалось перечислить Bluetooth PnP-устройства BTHLE: {exception.Message}");
+        }
+
+        if (classicError is not null && lowEnergyError is not null)
+            throw new AggregateException("Не удалось перечислить Bluetooth PnP-устройства ни для BTHENUM, ни для BTHLE.", classicError, lowEnergyError);
+
         return results;
     }
 
