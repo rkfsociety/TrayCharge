@@ -817,6 +817,11 @@ internal static class BatteryDeviceReader
                 : null;
             battery ??= pnpInfo?.BatteryLevel;
             var deviceType = DetermineDeviceType(pnpInfo?.CategoryIds ?? [], device.Name);
+            if (address is not null
+                && pnpInfo?.CategoryIds.Contains("Audio.Headphone", StringComparer.Ordinal) == true)
+            {
+                deviceType = BluetoothDeviceType.Headphones;
+            }
 
             var key = device.Id;
             results[key] = new BatteryDevice(key, device.Name, kind, battery, deviceType);

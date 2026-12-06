@@ -153,10 +153,18 @@ internal static class BluetoothPnPBatteryReader
 
     private static bool TryNormalizeAddress(string rawAddress, out string address)
     {
-        var hexDigits = rawAddress.Where(Uri.IsHexDigit).ToArray();
-        if (hexDigits.Length == 12)
+        var candidate = rawAddress.Trim();
+        if (candidate.Length == 17
+            && candidate[2] == candidate[5]
+            && candidate[2] is ':' or '-')
         {
-            address = new string(hexDigits).ToUpperInvariant();
+            candidate = candidate.Replace(":", string.Empty, StringComparison.Ordinal)
+                .Replace("-", string.Empty, StringComparison.Ordinal);
+        }
+
+        if (candidate.Length == 12 && candidate.All(Uri.IsHexDigit))
+        {
+            address = candidate.ToUpperInvariant();
             return true;
         }
 
