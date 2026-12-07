@@ -11,7 +11,12 @@ internal readonly record struct HidFeatureDeviceFilter(
     ushort UsagePage,
     ushort Usage,
     ushort FeatureReportByteLength,
-    int InterfaceNumber);
+    int InterfaceNumber,
+    ushort InputReportByteLength = 0,
+    ushort OutputReportByteLength = 0)
+{
+    public bool UsesOutputReport => InputReportByteLength > 0 && OutputReportByteLength > 0;
+}
 
 internal sealed class HidFeatureDevice : IDisposable
 {
@@ -46,6 +51,9 @@ internal sealed class HidFeatureDevice : IDisposable
             : null;
     }
 
+    public byte[]? SendOutputReportAndRead(byte[] report, int timeoutMilliseconds) =>
+        HidFeatureDeviceEnumerator.SendOutputReportAndRead(handle, Filter, report, timeoutMilliseconds);
+
     public void Dispose() => handle.Dispose();
 }
 
@@ -60,6 +68,9 @@ internal static class HidFeatureDeviceEnumerator
     private const uint ShareRead = 0x00000001;
     private const uint ShareWrite = 0x00000002;
     private const uint OpenExisting = 3;
+    private const uint FileFlagOverlapped = 0x40000000;
+    private const int ErrorIoPending = 997;
+    private const uint WaitObject0 = 0;
     private const uint HidpStatusSuccess = 0x00110000;
 
     public static IReadOnlyList<HidFeatureDevice> Enumerate(
@@ -102,7 +113,7 @@ internal static class HidFeatureDeviceEnumerator
                 ShareRead | ShareWrite,
                 IntPtr.Zero,
                 OpenExisting,
-                0,
+                RequiresOverlappedIo(pathFilters) ? FileFlagOverlapped : 0,
                 IntPtr.Zero);
             if (handle.IsInvalid)
             {
@@ -117,6 +128,61 @@ internal static class HidFeatureDeviceEnumerator
             }
 
             devices.Add(new HidFeatureDevice(handle, path, productName, matchedFilter));
+        }
+    }
+
+    internal static byte[]? SendOutputReportAndRead(
+        SafeFileHandle handle,
+        HidFeatureDeviceFilter filter,
+        byte[] report,
+        int timeoutMilliseconds)
+    {
+        if (!filter.UsesOutputReport
+            || report.Length != filter.OutputReportByteLength
+            || timeoutMilliseconds <= 0)
+        {
+            return null;
+        }
+
+        var response = new byte[filter.InputReportByteLength];
+        var overlapped = new NativeOverlapped();
+        overlapped.Event = CreateEventW(IntPtr.Zero, true, false, null);
+        if (overlapped.Event == IntPtr.Zero)
+            return null;
+
+        var responsePin = GCHandle.Alloc(response, GCHandleType.Pinned);
+
+        try
+        {
+            if (!ReadFile(handle, responsePin.AddrOfPinnedObject(), (uint)response.Length, IntPtr.Zero, ref overlapped)
+                && Marshal.GetLastWin32Error() != ErrorIoPending)
+            {
+                return null;
+            }
+
+            if (!HidDSetOutputReport(handle, report, report.Length))
+            {
+                CancelIoEx(handle, ref overlapped);
+                _ = GetOverlappedResult(handle, ref overlapped, out _, true);
+                return null;
+            }
+
+            if (WaitForSingleObject(overlapped.Event, (uint)timeoutMilliseconds) != WaitObject0)
+            {
+                CancelIoEx(handle, ref overlapped);
+                _ = GetOverlappedResult(handle, ref overlapped, out _, true);
+                return null;
+            }
+
+            return GetOverlappedResult(handle, ref overlapped, out var bytesRead, false)
+                && bytesRead > 0
+                    ? response.AsSpan(0, checked((int)bytesRead)).ToArray()
+                    : null;
+        }
+        finally
+        {
+            responsePin.Free();
+            _ = CloseHandle(overlapped.Event);
         }
     }
 
@@ -159,7 +225,10 @@ internal static class HidFeatureDeviceEnumerator
                     && attributes.ProductId == filter.ProductId
                     && capabilities.UsagePage == filter.UsagePage
                     && capabilities.Usage == filter.Usage
-                    && capabilities.FeatureReportByteLength == filter.FeatureReportByteLength)
+                    && (filter.UsesOutputReport
+                        ? capabilities.InputReportByteLength == filter.InputReportByteLength
+                            && capabilities.OutputReportByteLength == filter.OutputReportByteLength
+                        : capabilities.FeatureReportByteLength == filter.FeatureReportByteLength))
                 {
                     matchedFilter = filter;
                     productName = ReadProductName(handle);
@@ -222,6 +291,9 @@ internal static class HidFeatureDeviceEnumerator
             && path.Contains(interfaceId, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool RequiresOverlappedIo(IReadOnlyCollection<HidFeatureDeviceFilter> filters) =>
+        filters.Any(filter => filter.UsesOutputReport);
+
     private static string ReadProductName(SafeFileHandle handle)
     {
         var buffer = new byte[512];
@@ -262,6 +334,10 @@ internal static class HidFeatureDeviceEnumerator
     [DllImport("hid.dll", EntryPoint = "HidD_GetFeature", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool HidDGetFeature(SafeFileHandle handle, [Out] byte[] report, int reportLength);
+
+    [DllImport("hid.dll", EntryPoint = "HidD_SetOutputReport", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool HidDSetOutputReport(SafeFileHandle handle, [In] byte[] report, int reportLength);
 
     [DllImport("hid.dll", EntryPoint = "HidP_GetCaps")]
     private static extern uint HidPGetCaps(IntPtr preparsedData, out HidpCaps capabilities);
@@ -305,6 +381,47 @@ internal static class HidFeatureDeviceEnumerator
         uint creationDisposition,
         uint flagsAndAttributes,
         IntPtr templateFile);
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateEventW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateEventW(IntPtr eventAttributes, bool manualReset, bool initialState, string? name);
+
+    [DllImport("kernel32.dll", EntryPoint = "ReadFile", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ReadFile(
+        SafeFileHandle file,
+        IntPtr buffer,
+        uint numberOfBytesToRead,
+        IntPtr numberOfBytesRead,
+        ref NativeOverlapped overlapped);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetOverlappedResult", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetOverlappedResult(
+        SafeFileHandle file,
+        ref NativeOverlapped overlapped,
+        out uint numberOfBytesTransferred,
+        bool wait);
+
+    [DllImport("kernel32.dll", EntryPoint = "CancelIoEx", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CancelIoEx(SafeFileHandle file, ref NativeOverlapped overlapped);
+
+    [DllImport("kernel32.dll", EntryPoint = "WaitForSingleObject", SetLastError = true)]
+    private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+    [DllImport("kernel32.dll", EntryPoint = "CloseHandle", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeOverlapped
+    {
+        public IntPtr Internal;
+        public IntPtr InternalHigh;
+        public uint Offset;
+        public uint OffsetHigh;
+        public IntPtr Event;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct HidAttributes
