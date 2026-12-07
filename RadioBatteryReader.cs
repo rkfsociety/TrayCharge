@@ -6,11 +6,14 @@ internal static class RadioBatteryReader
     private const ushort RazerBarracudaX2021ProductId = 0x0536;
     private const ushort AjazzVendorId = 0x3151;
     private const ushort Ajazz8KReceiverProductId = 0x5007;
+    private const ushort MoreBetterVendorId = 0x1EA7;
+    private const ushort MoreBetterMouseReceiverProductId = 0x0066;
 
     private static readonly HidFeatureDeviceFilter[] DeviceFilters =
     [
         new(RazerVendorId, RazerBarracudaX2021ProductId, 0xFF00, 0x0001, 64, 3),
-        new(AjazzVendorId, Ajazz8KReceiverProductId, 0xFFFF, 0x0002, 65, 2)
+        new(AjazzVendorId, Ajazz8KReceiverProductId, 0xFFFF, 0x0002, 65, 2),
+        new(MoreBetterVendorId, MoreBetterMouseReceiverProductId, 0xFFB5, 0x0001, 0, 1, 8, 8)
     ];
 
     private static readonly byte[] RazerRequest =
@@ -23,6 +26,11 @@ internal static class RadioBatteryReader
         0xFF, 0x0F, 0x05, 0xFE, 0x12, 0x04, 0x1F, 0x08, 0x05
     ];
 
+    private static readonly byte[] MoreBetterBatteryRequest =
+    [
+        0xB5, 0x01, 0, 0, 0, 0, 0, 0
+    ];
+
     public static IReadOnlyList<BatteryDevice> ReadDevices()
     {
         var hidDevices = HidFeatureDeviceEnumerator.Enumerate(DeviceFilters);
@@ -31,15 +39,21 @@ internal static class RadioBatteryReader
         {
             foreach (var hidDevice in hidDevices)
             {
-                var batteryLevel = hidDevice.Filter.VendorId == RazerVendorId
-                    ? ReadRazerBarracudaXBattery(hidDevice)
-                    : ReadAjazz8KReceiverBattery(hidDevice);
+                var batteryLevel = hidDevice.Filter.VendorId switch
+                {
+                    RazerVendorId => ReadRazerBarracudaXBattery(hidDevice),
+                    MoreBetterVendorId => ReadMoreBetterMouseBattery(hidDevice),
+                    _ => ReadAjazz8KReceiverBattery(hidDevice)
+                };
                 if (batteryLevel is not int level)
                     continue;
 
-                var (id, fallbackName, type) = hidDevice.Filter.VendorId == RazerVendorId
-                    ? ($"radio:{RazerVendorId:X4}:{RazerBarracudaX2021ProductId:X4}:{hidDevice.Path}", "Razer Barracuda X", BluetoothDeviceType.Headphones)
-                    : ($"radio:{AjazzVendorId:X4}:{Ajazz8KReceiverProductId:X4}:{hidDevice.Path}", "AJAZZ 2.4G 8K", BluetoothDeviceType.Mouse);
+                var (id, fallbackName, type) = hidDevice.Filter.VendorId switch
+                {
+                    RazerVendorId => ($"radio:{RazerVendorId:X4}:{RazerBarracudaX2021ProductId:X4}:{hidDevice.Path}", "Razer Barracuda X", BluetoothDeviceType.Headphones),
+                    MoreBetterVendorId => ($"radio:{MoreBetterVendorId:X4}:{MoreBetterMouseReceiverProductId:X4}:{hidDevice.Path}", "2.4G Mouse", BluetoothDeviceType.Mouse),
+                    _ => ($"radio:{AjazzVendorId:X4}:{Ajazz8KReceiverProductId:X4}:{hidDevice.Path}", "AJAZZ 2.4G 8K", BluetoothDeviceType.Mouse)
+                };
                 var name = string.IsNullOrWhiteSpace(hidDevice.ProductName)
                     || hidDevice.ProductName.Equals("Hid Interface", StringComparison.OrdinalIgnoreCase)
                         ? fallbackName
@@ -108,6 +122,25 @@ internal static class RadioBatteryReader
 
         var batteryLevel = report[3];
         return batteryLevel is >= 1 and <= 100 ? batteryLevel : null;
+    }
+
+    private static int? ReadMoreBetterMouseBattery(HidFeatureDevice device)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var report = device.SendOutputReportAndRead(MoreBetterBatteryRequest, 900);
+            if (report is { Length: >= 4 }
+                && report[0] == 0xB5
+                && report[1] == 0x01
+                && report[3] <= 100)
+            {
+                return report[3];
+            }
+
+            Thread.Sleep(120);
+        }
+
+        return null;
     }
 
     private static bool HasPrefix(byte[] report, byte[] prefix) =>
