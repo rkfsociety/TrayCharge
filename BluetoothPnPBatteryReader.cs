@@ -151,7 +151,7 @@ internal static class BluetoothPnPBatteryReader
         }
 
         var rawAddress = Encoding.Unicode.GetString(buffer, 0, (int)requiredSize).TrimEnd('\0');
-        return TryNormalizeAddress(rawAddress, out address);
+        return BluetoothAddressNormalizer.TryNormalizeAddress(rawAddress, out address);
     }
 
     private static bool TryReadCategoryIds(
@@ -173,27 +173,6 @@ internal static class BluetoothPnPBatteryReader
         var rawCategories = Encoding.Unicode.GetString(buffer, 0, (int)requiredSize);
         categoryIds = rawCategories.Split('\0', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return categoryIds.Length > 0;
-    }
-
-    private static bool TryNormalizeAddress(string rawAddress, out string address)
-    {
-        var candidate = rawAddress.Trim();
-        if (candidate.Length == 17
-            && candidate[2] == candidate[5]
-            && candidate[2] is ':' or '-')
-        {
-            candidate = candidate.Replace(":", string.Empty, StringComparison.Ordinal)
-                .Replace("-", string.Empty, StringComparison.Ordinal);
-        }
-
-        if (candidate.Length == 12 && candidate.All(Uri.IsHexDigit))
-        {
-            address = candidate.ToUpperInvariant();
-            return true;
-        }
-
-        address = string.Empty;
-        return false;
     }
 
     private static bool TryReadProperty(
