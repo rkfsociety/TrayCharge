@@ -87,30 +87,26 @@ internal static class RadioBatteryReader
         {
             Thread.Sleep(100);
             var report = device.GetFeature(0xFF);
-            if (report is null || report.Length < 15)
-                continue;
-
-            if (!HasPrefix(report, RazerConnectedReplyPrefix))
-                continue;
-
-            var millivolts = (report[12] << 8) | report[13];
-            var batteryLevel = report[14];
-            return millivolts > 0 && batteryLevel <= 100 ? batteryLevel : null;
+            var batteryLevel = ParseRazerBatteryReport(report);
+            if (batteryLevel is not null)
+                return batteryLevel;
         }
 
         return null;
     }
 
-    private static int? ReadAjazz8KReceiverBattery(HidFeatureDevice device)
+    internal static int? ParseRazerBatteryReport(byte[]? report)
     {
-        var poll = new byte[device.Filter.FeatureReportByteLength];
-        poll[0] = 0x00;
-        poll[1] = 0xF7;
-        if (!device.SetFeature(poll))
+        if (report is null || report.Length < 15 || !HasPrefix(report, RazerConnectedReplyPrefix))
             return null;
 
-        Thread.Sleep(50);
-        var report = device.GetFeature(0x05);
+        var millivolts = (report[12] << 8) | report[13];
+        var batteryLevel = report[14];
+        return millivolts > 0 && batteryLevel <= 100 ? batteryLevel : null;
+    }
+
+    internal static int? ParseAjazzBatteryReport(byte[]? report)
+    {
         if (report is null
             || report.Length < 4
             || report[0] != 0x05
@@ -122,6 +118,18 @@ internal static class RadioBatteryReader
 
         var batteryLevel = report[3];
         return batteryLevel is >= 1 and <= 100 ? batteryLevel : null;
+    }
+
+    private static int? ReadAjazz8KReceiverBattery(HidFeatureDevice device)
+    {
+        var poll = new byte[device.Filter.FeatureReportByteLength];
+        poll[0] = 0x00;
+        poll[1] = 0xF7;
+        if (!device.SetFeature(poll))
+            return null;
+
+        Thread.Sleep(50);
+        return ParseAjazzBatteryReport(device.GetFeature(0x05));
     }
 
     private static int? ReadMoreBetterMouseBattery(HidFeatureDevice device)
