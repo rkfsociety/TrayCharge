@@ -57,7 +57,10 @@ internal static class Program
         var installDirectory = Path.Combine(localAppData, "TrayCharge");
         var installedPath = Path.Combine(installDirectory, "TrayCharge.exe");
         if (PathsEqual(sourcePath, installedPath))
+        {
+            EnsureStartMenuShortcut(installedPath, installDirectory);
             return true;
+        }
 
         try
         {
@@ -77,6 +80,8 @@ internal static class Program
                     File.Delete(stagedPath);
             }
 
+            EnsureStartMenuShortcut(installedPath, installDirectory);
+
             var startInfo = new ProcessStartInfo
             {
                 FileName = installedPath,
@@ -95,6 +100,22 @@ internal static class Program
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
             return false;
+        }
+    }
+
+    private static void EnsureStartMenuShortcut(string executablePath, string workingDirectory)
+    {
+        try
+        {
+            StartMenuShortcut.CreateIfMissing(executablePath, workingDirectory);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(
+                $"Не удалось создать ярлык TrayCharge в меню «Пуск». Программа продолжит работу, но её не будет в списке приложений.\n\n{exception.Message}",
+                "TrayCharge",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
         }
     }
 
