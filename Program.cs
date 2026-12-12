@@ -874,6 +874,9 @@ internal static class BatteryDeviceReader
                 ? foundInfo
                 : null;
             battery ??= pnpInfo?.BatteryLevel;
+            if (battery is null && kind == "Bluetooth LE")
+                battery = await BluetoothGattBatteryReader.ReadBatteryLevelAsync(device.Id);
+
             var deviceType = DetermineDeviceType(pnpInfo?.CategoryIds ?? [], device.Name);
             if (address is not null
                 && pnpInfo?.CategoryIds.Contains("Audio.Headphone", StringComparer.Ordinal) == true)
