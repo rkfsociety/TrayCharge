@@ -131,6 +131,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem statusItem;
     private readonly ToolStripMenuItem refreshItem;
     private readonly ToolStripMenuItem updateItem;
+    private readonly ToolStripMenuItem startupItem;
     private readonly System.Windows.Forms.Timer refreshTimer;
     private readonly System.Windows.Forms.Timer updateCheckTimer;
     private readonly BatteryWindow window;
@@ -140,6 +141,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private bool isCheckingForUpdates;
     private bool isInstallingUpdate;
     private bool isShuttingDown;
+    private bool startupEnabled;
 
     public TrayApplicationContext()
     {
@@ -147,8 +149,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         statusItem = new ToolStripMenuItem("Получение данных...") { Enabled = false };
         refreshItem = new ToolStripMenuItem("Обновить сейчас", null, async (_, _) => await RefreshAsync());
         updateItem = CreateUpdateMenuItem();
+        startupEnabled = StartupRegistration.IsEnabled;
+        startupItem = CreateStartupMenuItem();
 
-        emptyStateMenu = CreateMenu(statusItem, refreshItem, updateItem);
+        emptyStateMenu = CreateMenu(statusItem, refreshItem, updateItem, startupItem);
         emptyStateIcon = new NotifyIcon
         {
             Icon = Program.ApplicationIcon,
@@ -249,7 +253,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private ContextMenuStrip CreateMenu(
         ToolStripMenuItem deviceStatus,
         ToolStripMenuItem deviceRefresh,
-        ToolStripMenuItem deviceUpdate)
+        ToolStripMenuItem deviceUpdate,
+        ToolStripMenuItem deviceStartup)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add(deviceStatus);
@@ -257,6 +262,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(new ToolStripMenuItem("Открыть список", null, (_, _) => ShowWindow()));
         menu.Items.Add(deviceRefresh);
         menu.Items.Add(deviceUpdate);
+        menu.Items.Add(deviceStartup);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Выход", null, (_, _) => ExitApplication()));
         return menu;
@@ -270,8 +276,48 @@ internal sealed class TrayApplicationContext : ApplicationContext
             Enabled = !isRefreshing
         };
         var deviceUpdate = CreateUpdateMenuItem();
-        var menu = CreateMenu(deviceStatus, deviceRefresh, deviceUpdate);
-        return new DeviceTrayIcon(device, menu, deviceStatus, deviceRefresh, deviceUpdate, ShowWindow);
+        var deviceStartup = CreateStartupMenuItem();
+        var menu = CreateMenu(deviceStatus, deviceRefresh, deviceUpdate, deviceStartup);
+        return new DeviceTrayIcon(device, menu, deviceStatus, deviceRefresh, deviceUpdate, deviceStartup, ShowWindow);
+    }
+
+    private ToolStripMenuItem CreateStartupMenuItem()
+    {
+        var item = new ToolStripMenuItem("Запускать вместе с Windows")
+        {
+            CheckOnClick = true,
+            Checked = startupEnabled
+        };
+        item.Click += (_, _) => SetStartupEnabled(item.Checked);
+        return item;
+    }
+
+    private void SetStartupEnabled(bool enabled)
+    {
+        try
+        {
+            StartupRegistration.SetEnabled(enabled);
+            startupEnabled = enabled;
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(
+                $"Не удалось изменить настройку автозапуска.\n\n{exception.Message}",
+                "TrayCharge",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+        finally
+        {
+            SetStartupMenuItems();
+        }
+    }
+
+    private void SetStartupMenuItems()
+    {
+        startupItem.Checked = startupEnabled;
+        foreach (var trayIcon in deviceTrayIcons.Values)
+            trayIcon.StartupItem.Checked = startupEnabled;
     }
 
     private void SetRefreshEnabled(bool enabled)
@@ -499,12 +545,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ToolStripMenuItem statusItem,
             ToolStripMenuItem refreshItem,
             ToolStripMenuItem updateItem,
+            ToolStripMenuItem startupItem,
             Action openWindow)
         {
             this.menu = menu;
             StatusItem = statusItem;
             RefreshItem = refreshItem;
             UpdateItem = updateItem;
+            StartupItem = startupItem;
             batteryIcon = CreateDeviceIcon(device.DeviceType, device.BatteryLevel);
             displayedBatteryLevel = device.BatteryLevel;
             displayedDeviceType = device.DeviceType;
@@ -522,6 +570,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         public ToolStripMenuItem StatusItem { get; }
         public ToolStripMenuItem RefreshItem { get; }
         public ToolStripMenuItem UpdateItem { get; }
+        public ToolStripMenuItem StartupItem { get; }
 
         public void ShowBalloonTip(int timeout, string title, string message) =>
             notifyIcon.ShowBalloonTip(timeout, title, message, ToolTipIcon.Info);
