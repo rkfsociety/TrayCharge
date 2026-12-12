@@ -52,6 +52,61 @@ public sealed class RadioBatteryReaderTests
         Assert.Null(RadioBatteryReader.ParseRazerBarracudaX2021BatteryReport(report));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(100)]
+    public void ParsesAjazzBatteryLevelWithValidHeader(byte batteryLevel)
+    {
+        byte[] report = [0x05, 0x00, 0x00, batteryLevel];
+
+        Assert.Equal(batteryLevel, RadioBatteryReader.ParseAjazzBatteryReport(report));
+    }
+
+    [Fact]
+    public void RejectsAjazzReportWhenThereIsNoActiveBatteryLevel()
+    {
+        byte[] report = [0x05, 0x00, 0x00, 0x00];
+
+        Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport(report));
+    }
+
+    [Fact]
+    public void RejectsMissingAjazzReport()
+    {
+        Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport(null));
+    }
+
+    [Fact]
+    public void RejectsEmptyAjazzReport()
+    {
+        Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport([]));
+    }
+
+    [Fact]
+    public void RejectsShortAjazzReport()
+    {
+        Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport([0x05, 0x00, 0x00]));
+    }
+
+    [Theory]
+    [InlineData(0x04, 0x00, 0x00)]
+    [InlineData(0x05, 0x01, 0x00)]
+    [InlineData(0x05, 0x00, 0x01)]
+    public void RejectsAjazzReportWithInvalidHeader(byte header0, byte header1, byte header2)
+    {
+        byte[] report = [header0, header1, header2, 80];
+
+        Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport(report));
+    }
+
+    [Fact]
+    public void RejectsAjazzBatteryLevelAbove100()
+    {
+        byte[] report = [0x05, 0x00, 0x00, 101];
+
+        Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport(report));
+    }
+
     private static byte[] CreateBarracudaX2021Report(
         int millivolts,
         byte batteryLevel,
