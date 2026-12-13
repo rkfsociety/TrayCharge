@@ -19,9 +19,6 @@ internal static class RadioBatteryReader
         0xFF, 0x0F, 0x05, 0xFE, 0x12, 0x04, 0x1F, 0x08, 0x05
     ];
 
-    // This status marks a live mouse link after the receiver's F7 telemetry poll.
-    private static readonly byte[] AjazzConnectedStatus = [0x01, 0x01, 0x01, 0x02];
-
     private static readonly HidFeatureDeviceFilter[] DeviceFilters =
     [
         new(RazerVendorId, RazerBarracudaX2021ProductId, 0xFF00, 0x0001, 64, 3),
@@ -113,7 +110,7 @@ internal static class RadioBatteryReader
     internal static int? ParseAjazzBatteryReport(byte[]? report)
     {
         if (report is null
-            || report.Length < 8
+            || report.Length < 4
             || report[0] != 0x05
             || report[1] != 0
             || report[2] != 0
@@ -129,7 +126,7 @@ internal static class RadioBatteryReader
     internal static BatteryConnectionStatus ParseAjazzConnectionStatus(byte[]? report)
     {
         if (report is null
-            || report.Length < 8
+            || report.Length < 4
             || report[0] != 0x05
             || report[1] != 0
             || report[2] != 0)
@@ -137,11 +134,11 @@ internal static class RadioBatteryReader
             return BatteryConnectionStatus.Unknown;
         }
 
-        var status = report.AsSpan(4, AjazzConnectedStatus.Length);
-        if (status.IndexOfAnyExcept((byte)0) < 0)
+        var batteryLevel = report[3];
+        if (batteryLevel == 0)
             return BatteryConnectionStatus.Disconnected;
 
-        return status.SequenceEqual(AjazzConnectedStatus)
+        return batteryLevel <= 100
             ? BatteryConnectionStatus.Connected
             : BatteryConnectionStatus.Unknown;
     }

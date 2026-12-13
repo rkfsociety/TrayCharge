@@ -4,6 +4,16 @@ namespace BluetoothBatteryTray.Tests;
 
 public sealed class BatteryDeviceConnectionFilterTests
 {
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public void BluetoothDeviceMustBeConnectedAndPresent(bool isConnected, bool isPresent, bool expected)
+    {
+        Assert.Equal(expected, BluetoothEndpointConnection.IsCurrentlyConnected(isConnected, isPresent));
+    }
+
     [Fact]
     public void KeepsOnlyDevicesConfirmedConnected()
     {

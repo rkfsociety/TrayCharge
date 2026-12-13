@@ -850,6 +850,7 @@ internal static class BatteryDeviceReader
     {
         "System.Devices.BatteryLife",
         "System.Devices.Aep.IsConnected",
+        "System.Devices.Aep.IsPresent",
         "System.Devices.Aep.DeviceAddress"
     };
 
@@ -866,8 +867,16 @@ internal static class BatteryDeviceReader
             Debug.WriteLine($"Bluetooth PnP enrichment failed; continuing without PnP data: {exception}");
             pnpDevices = new Dictionary<string, BluetoothPnPDeviceInfo>(StringComparer.OrdinalIgnoreCase);
         }
-        await ReadSelectorAsync(BluetoothDevice.GetDeviceSelector(), "Bluetooth", results, pnpDevices);
-        await ReadSelectorAsync(BluetoothLEDevice.GetDeviceSelector(), "Bluetooth LE", results, pnpDevices);
+        await ReadSelectorAsync(
+            BluetoothDevice.GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus.Connected),
+            "Bluetooth",
+            results,
+            pnpDevices);
+        await ReadSelectorAsync(
+            BluetoothLEDevice.GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus.Connected),
+            "Bluetooth LE",
+            results,
+            pnpDevices);
         var radioDevices = await Task.Run(RadioBatteryReader.ReadDevices);
         foreach (var device in radioDevices)
             results[device.Id] = device;
@@ -995,9 +1004,14 @@ internal static class BatteryDeviceReader
 
     private static bool IsConnected(DeviceInformation device)
     {
-        return device.Properties.TryGetValue("System.Devices.Aep.IsConnected", out var value)
-            && value is bool connected
+        var isConnected = device.Properties.TryGetValue("System.Devices.Aep.IsConnected", out var connectedValue)
+            && connectedValue is bool connected
             && connected;
+        var isPresent = device.Properties.TryGetValue("System.Devices.Aep.IsPresent", out var presentValue)
+            && presentValue is bool present
+            && present;
+
+        return BluetoothEndpointConnection.IsCurrentlyConnected(isConnected, isPresent);
     }
 
     private static int? ReadBattery(DeviceInformation device)

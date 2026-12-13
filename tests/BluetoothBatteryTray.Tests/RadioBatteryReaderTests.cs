@@ -55,17 +55,18 @@ public sealed class RadioBatteryReaderTests
     [Theory]
     [InlineData(1)]
     [InlineData(100)]
-    public void ParsesAjazzBatteryLevelWithValidHeader(byte batteryLevel)
+    public void ParsesAjazzBatteryLevelWithoutInferringConnectionFromUnusedReportBytes(byte batteryLevel)
     {
-        byte[] report = [0x05, 0x00, 0x00, batteryLevel, 0x01, 0x01, 0x01, 0x02];
+        byte[] report = [0x05, 0x00, 0x00, batteryLevel];
 
         Assert.Equal(batteryLevel, RadioBatteryReader.ParseAjazzBatteryReport(report));
+        Assert.Equal(BatteryConnectionStatus.Connected, RadioBatteryReader.ParseAjazzConnectionStatus(report));
     }
 
     [Fact]
     public void RejectsAjazzReportWhenDisconnected()
     {
-        byte[] report = [0x05, 0x00, 0x00, 80, 0x00, 0x00, 0x00, 0x00];
+        byte[] report = [0x05, 0x00, 0x00, 0x00];
 
         Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport(report));
         Assert.Equal(BatteryConnectionStatus.Disconnected, RadioBatteryReader.ParseAjazzConnectionStatus(report));
@@ -74,7 +75,7 @@ public sealed class RadioBatteryReaderTests
     [Fact]
     public void RejectsAjazzReportWithUnknownConnectionStatus()
     {
-        byte[] report = [0x05, 0x00, 0x00, 80, 0x01, 0x00, 0x01, 0x02];
+        byte[] report = [0x05, 0x00, 0x00, 101];
 
         Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport(report));
         Assert.Equal(BatteryConnectionStatus.Unknown, RadioBatteryReader.ParseAjazzConnectionStatus(report));
@@ -83,7 +84,7 @@ public sealed class RadioBatteryReaderTests
     [Fact]
     public void RejectsAjazzReportWhenThereIsNoActiveBatteryLevel()
     {
-        byte[] report = [0x05, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x02];
+        byte[] report = [0x05, 0x00, 0x00, 0x00];
 
         Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport(report));
     }
@@ -112,7 +113,7 @@ public sealed class RadioBatteryReaderTests
     [InlineData(0x05, 0x00, 0x01)]
     public void RejectsAjazzReportWithInvalidHeader(byte header0, byte header1, byte header2)
     {
-        byte[] report = [header0, header1, header2, 80, 0x01, 0x01, 0x01, 0x02];
+        byte[] report = [header0, header1, header2, 80];
 
         Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport(report));
     }
@@ -120,7 +121,7 @@ public sealed class RadioBatteryReaderTests
     [Fact]
     public void RejectsAjazzBatteryLevelAbove100()
     {
-        byte[] report = [0x05, 0x00, 0x00, 101, 0x01, 0x01, 0x01, 0x02];
+        byte[] report = [0x05, 0x00, 0x00, 101];
 
         Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport(report));
     }

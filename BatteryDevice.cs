@@ -20,3 +20,9 @@ internal static class BatteryDeviceConnectionFilter
     internal static IReadOnlyList<BatteryDevice> KeepConnected(IEnumerable<BatteryDevice> devices) =>
         devices.Where(device => device.ConnectionStatus == BatteryConnectionStatus.Connected).ToArray();
 }
+
+internal static class BluetoothEndpointConnection
+{
+    internal static bool IsCurrentlyConnected(bool isConnected, bool isPresent) =>
+        isConnected && isPresent;
+}
