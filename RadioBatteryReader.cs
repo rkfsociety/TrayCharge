@@ -19,6 +19,9 @@ internal static class RadioBatteryReader
         0xFF, 0x0F, 0x05, 0xFE, 0x12, 0x04, 0x1F, 0x08, 0x05
     ];
 
+    // This status marks a live mouse link after the receiver's F7 telemetry poll.
+    private static readonly byte[] AjazzConnectedStatus = [0x01, 0x01, 0x01, 0x02];
+
     private static readonly HidFeatureDeviceFilter[] DeviceFilters =
     [
         new(RazerVendorId, RazerBarracudaX2021ProductId, 0xFF00, 0x0001, 64, 3),
@@ -39,12 +42,28 @@ internal static class RadioBatteryReader
         {
             foreach (var hidDevice in hidDevices)
             {
-                var batteryLevel = hidDevice.Filter.VendorId switch
+                int? batteryLevel;
+                BatteryConnectionStatus connectionStatus;
+                switch (hidDevice.Filter.VendorId)
                 {
-                    RazerVendorId => ReadRazerBarracudaX2021Battery(hidDevice),
-                    MoreBetterVendorId => ReadMoreBetterMouseBattery(hidDevice),
-                    _ => ReadAjazz8KReceiverBattery(hidDevice)
-                };
+                    case RazerVendorId:
+                        batteryLevel = ReadRazerBarracudaX2021Battery(hidDevice);
+                        connectionStatus = batteryLevel is not null
+                            ? BatteryConnectionStatus.Connected
+                            : BatteryConnectionStatus.Unknown;
+                        break;
+                    case MoreBetterVendorId:
+                        batteryLevel = ReadMoreBetterMouseBattery(hidDevice);
+                        // This protocol returns a cached percentage without a live-link indicator.
+                        connectionStatus = BatteryConnectionStatus.Unknown;
+                        break;
+                    default:
+                        batteryLevel = ReadAjazz8KReceiverBattery(hidDevice);
+                        connectionStatus = batteryLevel is not null
+                            ? BatteryConnectionStatus.Connected
+                            : BatteryConnectionStatus.Unknown;
+                        break;
+                }
                 if (batteryLevel is not int level)
                     continue;
 
@@ -64,7 +83,8 @@ internal static class RadioBatteryReader
                     name,
                     "Радиоканал 2,4 ГГц",
                     level,
-                    type));
+                    type,
+                    connectionStatus));
             }
         }
         finally
@@ -93,16 +113,37 @@ internal static class RadioBatteryReader
     internal static int? ParseAjazzBatteryReport(byte[]? report)
     {
         if (report is null
-            || report.Length < 4
+            || report.Length < 8
             || report[0] != 0x05
             || report[1] != 0
-            || report[2] != 0)
+            || report[2] != 0
+            || ParseAjazzConnectionStatus(report) != BatteryConnectionStatus.Connected)
         {
             return null;
         }
 
         var batteryLevel = report[3];
         return batteryLevel is >= 1 and <= 100 ? batteryLevel : null;
+    }
+
+    internal static BatteryConnectionStatus ParseAjazzConnectionStatus(byte[]? report)
+    {
+        if (report is null
+            || report.Length < 8
+            || report[0] != 0x05
+            || report[1] != 0
+            || report[2] != 0)
+        {
+            return BatteryConnectionStatus.Unknown;
+        }
+
+        var status = report.AsSpan(4, AjazzConnectedStatus.Length);
+        if (status.IndexOfAnyExcept((byte)0) < 0)
+            return BatteryConnectionStatus.Disconnected;
+
+        return status.SequenceEqual(AjazzConnectedStatus)
+            ? BatteryConnectionStatus.Connected
+            : BatteryConnectionStatus.Unknown;
     }
 
     private static int? ReadRazerBarracudaX2021Battery(HidFeatureDevice device)

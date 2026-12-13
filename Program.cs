@@ -222,6 +222,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (isShuttingDown)
                 return;
 
+            DisposeDeviceTrayIcons();
             window.SetError(exception.Message);
             statusItem.Text = "Не удалось получить данные";
             emptyStateIcon.Text = "TrayCharge: ошибка обновления";
@@ -843,13 +844,6 @@ internal sealed class BatteryWindow : Form
     }
 }
 
-internal sealed record BatteryDevice(
-    string Id,
-    string Name,
-    string Kind,
-    int? BatteryLevel,
-    BluetoothDeviceType DeviceType);
-
 internal static class BatteryDeviceReader
 {
     private static readonly string[] BatteryProperties =
@@ -878,7 +872,9 @@ internal static class BatteryDeviceReader
         foreach (var device in radioDevices)
             results[device.Id] = device;
 
-        return results.Values.OrderBy(device => device.Name).ToArray();
+        return BatteryDeviceConnectionFilter.KeepConnected(results.Values)
+            .OrderBy(device => device.Name)
+            .ToArray();
     }
 
     private static async Task ReadSelectorAsync(
@@ -910,7 +906,13 @@ internal static class BatteryDeviceReader
             }
 
             var key = device.Id;
-            results[key] = new BatteryDevice(key, device.Name, kind, battery, deviceType);
+            results[key] = new BatteryDevice(
+                key,
+                device.Name,
+                kind,
+                battery,
+                deviceType,
+                BatteryConnectionStatus.Connected);
         }
     }
 
