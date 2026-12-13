@@ -18,6 +18,10 @@ internal static class Program
         if (!StartInstalledCopy())
             return;
 
+        using var singleInstance = SingleInstanceGate.TryAcquire(@"Local\TrayCharge.SingleInstance");
+        if (singleInstance is null)
+            return;
+
         ApplicationConfiguration.Initialize();
         Application.Run(new TrayApplicationContext());
     }
