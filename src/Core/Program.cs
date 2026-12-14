@@ -187,6 +187,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private bool isInstallingUpdate;
     private bool isShuttingDown;
     private bool startupEnabled;
+    private bool suspended;
+    private bool resumePending;
+    private readonly System.Windows.Forms.Timer resumeTimer;
 
     public TrayApplicationContext()
     {
@@ -222,13 +225,46 @@ internal sealed class TrayApplicationContext : ApplicationContext
         updateCheckTimer.Tick += async (_, _) => await CheckForUpdatesAsync(showNoUpdateMessage: false);
         updateCheckTimer.Start();
 
+        resumeTimer = new System.Windows.Forms.Timer { Interval = 3000 };
+        resumeTimer.Tick += async (_, _) =>
+        {
+            resumeTimer.Stop();
+            if (isShuttingDown || suspended) return;
+            if (isRefreshing) { resumePending = true; return; }
+            await RefreshAsync();
+        };
+        // SystemEvents may arrive on a non-UI thread.
+        _ = window.Handle;
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
         _ = RefreshAsync();
         _ = CheckForUpdatesAsync(showNoUpdateMessage: false);
     }
 
+    private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != Microsoft.Win32.PowerModes.Suspend && e.Mode != Microsoft.Win32.PowerModes.Resume) return;
+        try
+        {
+            window.BeginInvoke(() =>
+            {
+                if (isShuttingDown) return;
+                suspended = e.Mode == Microsoft.Win32.PowerModes.Suspend;
+                resumePending = false;
+                refreshTimer.Stop();
+                resumeTimer.Stop();
+                if (suspended)
+                    monitor.SaveHistory(updateStateDirectory, force: true);
+                else
+                    resumeTimer.Start();
+            });
+        }
+        catch (InvalidOperationException) { /* Window is closing. */ }
+    }
+
     private async Task RefreshAsync()
     {
-        if (isShuttingDown || isRefreshing)
+        if (isShuttingDown || suspended || isRefreshing)
             return;
 
         isRefreshing = true;
@@ -276,7 +312,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (!isShuttingDown)
             {
                 SetRefreshEnabled(true);
-                refreshTimer.Start();
+                if (!suspended)
+                {
+                    if (resumePending) { resumePending = false; resumeTimer.Start(); }
+                    else if (!resumeTimer.Enabled) refreshTimer.Start();
+                }
             }
         }
     }
@@ -760,6 +800,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         isShuttingDown = true;
         monitor.SaveHistory(updateStateDirectory, force: true);
         refreshTimer.Stop();
+        resumeTimer.Stop();
         updateCheckTimer.Stop();
         applicationLifetime.Cancel();
         DisposeDeviceTrayIcons();
@@ -785,6 +826,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (!isShuttingDown) monitor.SaveHistory(updateStateDirectory, force: true);
             isShuttingDown = true;
             refreshTimer.Stop();
+            Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            resumeTimer.Stop();
+            resumeTimer.Dispose();
             refreshTimer.Dispose();
             updateCheckTimer.Stop();
             updateCheckTimer.Dispose();
