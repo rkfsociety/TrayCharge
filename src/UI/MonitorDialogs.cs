@@ -4,8 +4,8 @@ namespace BluetoothBatteryTray;
 
 internal sealed class MonitorSettingsDialog : Form
 {
-    private readonly NumericUpDown threshold = new() { Minimum = 5, Maximum = 50, Width = 108, Height = 34 };
-    private readonly NumericUpDown poll = new() { Minimum = 15, Maximum = 300, Increment = 15, Width = 108, Height = 34 };
+    private readonly NumberStepper threshold = new(5, 50, 1) { AccessibleName = "Порог низкого заряда" };
+    private readonly NumberStepper poll = new(15, 300, 15) { AccessibleName = "Интервал опроса" };
     private readonly CheckBox notifications = new() { Text = "Уведомлять о низком заряде", AutoSize = true };
     internal int Threshold => (int)threshold.Value;
     internal int PollSeconds => (int)poll.Value;
@@ -24,8 +24,6 @@ internal sealed class MonitorSettingsDialog : Form
         notifications.BackColor = TrayTheme.Surface;
         TrayTheme.Input(threshold);
         TrayTheme.Input(poll);
-        threshold.BorderStyle = poll.BorderStyle = BorderStyle.None;
-        threshold.TextAlign = poll.TextAlign = HorizontalAlignment.Center;
         notifications.FlatStyle = FlatStyle.Flat;
         notifications.FlatAppearance.CheckedBackColor = TrayTheme.Elevated;
         notifications.FlatAppearance.BorderColor = TrayTheme.Border;
@@ -52,14 +50,19 @@ internal sealed class MonitorSettingsDialog : Form
         var settingsLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, BackColor = TrayTheme.Surface };
         settingsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         settingsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
+        threshold.Anchor = poll.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         settingsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 34));
         settingsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 33));
         settingsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 33));
         settingsLayout.Controls.Add(notifications, 0, 0);
         settingsLayout.SetColumnSpan(notifications, 2);
-        settingsLayout.Controls.Add(TrayTheme.Label("Порог низкого заряда, %"), 0, 1);
+        var thresholdLabel = TrayTheme.Label("Порог низкого заряда, %");
+        thresholdLabel.Anchor = AnchorStyles.Left;
+        settingsLayout.Controls.Add(thresholdLabel, 0, 1);
         settingsLayout.Controls.Add(threshold, 1, 1);
-        settingsLayout.Controls.Add(TrayTheme.Label("Интервал опроса, сек."), 0, 2);
+        var pollLabel = TrayTheme.Label("Интервал опроса, сек.");
+        pollLabel.Anchor = AnchorStyles.Left;
+        settingsLayout.Controls.Add(pollLabel, 0, 2);
         settingsLayout.Controls.Add(poll, 1, 2);
         root.Controls.Add(body, 0, 1);
         body.Controls.Add(settingsLayout);
