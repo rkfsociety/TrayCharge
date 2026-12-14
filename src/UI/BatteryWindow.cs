@@ -23,6 +23,8 @@ internal sealed partial class BatteryWindow : Form
     private readonly Label totalValue;
     private readonly Label lowValue;
     private readonly Label unknownValue;
+    private readonly TableLayoutPanel footer;
+    private readonly TableLayoutPanel root;
     private readonly Label statusLabel;
     private readonly Label detailLabel;
     private readonly Button refreshButton;
@@ -60,7 +62,7 @@ internal sealed partial class BatteryWindow : Form
         titleFont = OwnFont(22, FontStyle.Bold);
         Font = smallFont;
 
-        var root = new TableLayoutPanel
+        root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, BackColor = Canvas, Padding = new Padding(14, 4, 14, 6),
             ColumnCount = 1, RowCount = 6, Margin = Padding.Empty
@@ -71,7 +73,7 @@ internal sealed partial class BatteryWindow : Form
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         if (customChrome)
             root.Controls.Add(CreateTitleBar(), 0, 0);
 
@@ -118,7 +120,7 @@ internal sealed partial class BatteryWindow : Form
         };
         root.Controls.Add(cards, 0, 4);
 
-        var footer = new TableLayoutPanel
+        footer = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty
         };
@@ -221,11 +223,13 @@ internal sealed partial class BatteryWindow : Form
 
     private void UpdateFooter()
     {
+        footer.Visible = lastError is not null;
+        root.RowStyles[5].Height = lastError is not null ? S(46) : 0;
         statusLabel.ForeColor = lastError is not null ? Rose : Ink;
         statusLabel.Text = refreshing ? "Обновление данных..." :
             lastError is not null ? (lastUpdated.HasValue ? "Ошибка обновления · показаны прошлые данные" : "Ошибка обновления") :
             lastUpdated.HasValue ? $"Обновлено: {lastUpdated:dd.MM.yyyy HH:mm:ss}" : "Ожидание данных";
-        detailLabel.Text = lastError is not null ? lastError : "Автообновление каждые 60 секунд · закрытие скрывает окно в трей";
+        detailLabel.Text = lastError ?? string.Empty;
         tips.SetToolTip(detailLabel, lastError);
         tips.SetToolTip(statusLabel, statusLabel.Text);
     }
