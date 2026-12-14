@@ -7,6 +7,8 @@ internal sealed class MonitorSettingsDialog : Form
     private readonly NumberStepper threshold = new(5, 50, 1) { AccessibleName = "Порог низкого заряда" };
     private readonly NumberStepper poll = new(15, 300, 15) { AccessibleName = "Интервал опроса" };
     private readonly ThemeCheckBox notifications = new() { Text = "Уведомлять о низком заряде", AutoSize = true };
+    private readonly ThemeCheckBox adaptive = new() { Text = "Адаптивный опрос в фоне", AutoSize = true };
+    internal bool AdaptivePolling => adaptive.Checked;
     internal int Threshold => (int)threshold.Value;
     internal int PollSeconds => (int)poll.Value;
     internal bool Notifications => notifications.Checked;
@@ -14,11 +16,16 @@ internal sealed class MonitorSettingsDialog : Form
     internal MonitorSettingsDialog(AppSettings settings)
     {
         Text = "Настройки мониторинга";
-        TrayTheme.Apply(this, 480, 320, 440, 310);
+        TrayTheme.Apply(this, 480, 365, 440, 350);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         threshold.Value = Math.Clamp(settings.LowBatteryThreshold, 5, 50);
         poll.Value = Math.Clamp(settings.PollSeconds, 15, 300);
+        adaptive.Checked = settings.AdaptivePolling;
+        adaptive.Anchor = AnchorStyles.Left;
+        adaptive.ForeColor = TrayTheme.Text;
+        adaptive.BackColor = TrayTheme.Surface;
+        adaptive.FlatStyle = FlatStyle.Flat;
         notifications.Checked = settings.LowBatteryNotifications;
         notifications.ForeColor = TrayTheme.Text;
         notifications.BackColor = TrayTheme.Surface;
@@ -48,13 +55,11 @@ internal sealed class MonitorSettingsDialog : Form
         var body = TrayTheme.Section();
         body.Dock = DockStyle.Fill;
         body.Padding = new Padding(20, 15, 20, 15);
-        var settingsLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, BackColor = TrayTheme.Surface };
+        var settingsLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4, BackColor = TrayTheme.Surface };
         settingsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         settingsLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
         threshold.Anchor = poll.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        settingsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 34));
-        settingsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 33));
-        settingsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 33));
+        for (var i = 0; i < 4; i++) settingsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 25));
         settingsLayout.Controls.Add(notifications, 0, 0);
         settingsLayout.SetColumnSpan(notifications, 2);
         var thresholdLabel = TrayTheme.Label("Порог низкого заряда, %");
@@ -65,6 +70,8 @@ internal sealed class MonitorSettingsDialog : Form
         pollLabel.Anchor = AnchorStyles.Left;
         settingsLayout.Controls.Add(pollLabel, 0, 2);
         settingsLayout.Controls.Add(poll, 1, 2);
+        settingsLayout.Controls.Add(adaptive, 0, 3);
+        settingsLayout.SetColumnSpan(adaptive, 2);
         root.Controls.Add(body, 0, 1);
         body.Controls.Add(settingsLayout);
 

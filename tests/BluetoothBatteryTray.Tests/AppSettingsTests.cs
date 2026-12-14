@@ -28,6 +28,7 @@ public sealed class AppSettingsTests : IDisposable
         var settings = new AppSettings
         {
             CompactMode = true,
+            AdaptivePolling = true,
             AutoUpdateEnabled = false,
             BlockedVersions = ["1.12.0", "1.12.1"]
         };
@@ -36,6 +37,7 @@ public sealed class AppSettingsTests : IDisposable
         var loaded = AppSettings.Load(directory);
 
         Assert.True(loaded.CompactMode);
+        Assert.True(loaded.AdaptivePolling);
         Assert.False(loaded.AutoUpdateEnabled);
         Assert.Equal(["1.12.0", "1.12.1"], loaded.BlockedVersions);
     }

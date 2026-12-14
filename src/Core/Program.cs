@@ -188,6 +188,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private bool isShuttingDown;
     private bool startupEnabled;
     private bool suspended;
+    private int stablePolls;
     private bool resumePending;
     private readonly System.Windows.Forms.Timer resumeTimer;
 
@@ -195,6 +196,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         window = new BatteryWindow();
         window.RefreshRequested += async (_, _) => await RefreshAsync();
+        window.VisibleChanged += (_, _) => { if (window.Visible) { stablePolls = 0; if (refreshTimer is not null) refreshTimer.Interval = settings.PollSeconds * 1000; } };
         updateStateDirectory = AppSettings.ResolveExecutableDirectory();
         settings = AppSettings.Load(updateStateDirectory);
         window.SetCompactMode(settings.CompactMode);
@@ -251,6 +253,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 if (isShuttingDown) return;
                 suspended = e.Mode == Microsoft.Win32.PowerModes.Suspend;
                 resumePending = false;
+                stablePolls = 0;
                 refreshTimer.Stop();
                 resumeTimer.Stop();
                 if (suspended)
@@ -278,6 +281,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (isShuttingDown)
                 return;
 
+            stablePolls = latestDevices.OrderBy(d => d.Id, StringComparer.Ordinal).SequenceEqual(devices.OrderBy(d => d.Id, StringComparer.Ordinal)) ? Math.Min(3, stablePolls + 1) : 0;
             latestDevices = devices;
             devices = devices.Select(ApplyPreference).OrderByDescending(d => Preference(d.Id).Favorite).ThenBy(d => d.Name).ToArray();
             window.SetDevices(devices);
@@ -299,6 +303,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (isShuttingDown)
                 return;
 
+            stablePolls = 0;
             monitor.RecordError(exception.GetType().Name);
             DisposeDeviceTrayIcons();
             window.SetError(exception.Message);
@@ -315,7 +320,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 if (!suspended)
                 {
                     if (resumePending) { resumePending = false; resumeTimer.Start(); }
-                    else if (!resumeTimer.Enabled) refreshTimer.Start();
+                    else if (!resumeTimer.Enabled)
+                    {
+                        refreshTimer.Interval = PollInterval.Seconds(settings.PollSeconds, settings.AdaptivePolling, window.Visible, stablePolls,
+                            latestDevices.Count > 0 && latestDevices.All(d => d.BatteryLevel is int level && level > Preference(d.Id).Threshold + 10)) * 1000;
+                        refreshTimer.Start();
+                    }
                 }
             }
         }
@@ -412,12 +422,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var oldThreshold = settings.LowBatteryThreshold;
         var oldNotifications = settings.LowBatteryNotifications;
         var oldPoll = settings.PollSeconds;
+        var oldAdaptive = settings.AdaptivePolling;
+        settings.AdaptivePolling = dialog.AdaptivePolling;
         settings.LowBatteryThreshold = dialog.Threshold;
         settings.LowBatteryNotifications = dialog.Notifications;
         settings.PollSeconds = dialog.PollSeconds;
         try
         {
             settings.Save(updateStateDirectory);
+            stablePolls = 0;
             refreshTimer.Interval = settings.PollSeconds * 1000;
             monitor.ResetAlerts();
         }
@@ -426,6 +439,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             settings.LowBatteryThreshold = oldThreshold;
             settings.LowBatteryNotifications = oldNotifications;
             settings.PollSeconds = oldPoll;
+            settings.AdaptivePolling = oldAdaptive;
             TrayMessage.Show(ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
