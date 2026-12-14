@@ -380,8 +380,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         using var dialog = new DevicePreferencesDialog(latestDevices, Preference);
         if (dialog.ShowDialog() != DialogResult.OK) return;
-        var old = settings.Devices;
-        settings.Devices = new Dictionary<string, DevicePreference>(old ?? new());
+        var old = settings.Devices ?? new Dictionary<string, DevicePreference>();
+        settings.Devices = new Dictionary<string, DevicePreference>(old);
         foreach (var pair in dialog.Preferences) settings.Devices[pair.Key] = pair.Value;
         try { settings.Save(updateStateDirectory); }
         catch (Exception ex)

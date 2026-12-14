@@ -5,6 +5,7 @@ namespace BluetoothBatteryTray;
 
 internal sealed class BatteryHistoryChart : Control
 {
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal IReadOnlyList<BatterySample> Samples { get; set; } = Array.Empty<BatterySample>();
     public BatteryHistoryChart() { DoubleBuffered = true; ResizeRedraw = true; BackColor = Color.FromArgb(25, 30, 39); ForeColor = Color.WhiteSmoke; }
     protected override void OnPaint(PaintEventArgs e)
