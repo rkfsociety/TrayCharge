@@ -29,6 +29,14 @@ jobs:
           dotnet-version: 10.0.x
           skip-lts-prepass: true
 
+      - name: Build and test before release
+        shell: pwsh
+        run: |
+          dotnet build BluetoothBatteryTray.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/BluetoothBatteryTray.Tests/BluetoothBatteryTray.Tests.csproj --configuration Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Validate project version and create the tag
         id: release
         shell: pwsh
