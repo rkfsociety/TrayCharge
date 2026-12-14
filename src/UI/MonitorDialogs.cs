@@ -53,7 +53,29 @@ internal sealed class DiagnosticsDialog : Form
             try { File.WriteAllText(save.FileName, report); }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         };
-        Controls.Add(view);
+        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var historyTab = new TabPage("История заряда");
+        var reportTab = new TabPage("Диагностика");
+        var selector = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
+        var estimate = new Label { Dock = DockStyle.Bottom, Height = 36, TextAlign = ContentAlignment.MiddleCenter };
+        var chart = new BatteryHistoryChart { Dock = DockStyle.Fill };
+        foreach (var device in devices) selector.Items.Add(device.Name);
+        selector.SelectedIndexChanged += (_, _) =>
+        {
+            var samples = monitor.Samples(devices[selector.SelectedIndex].Id).ToArray();
+            chart.Samples = samples;
+            var remaining = BatteryMonitor.EstimateRemaining(samples);
+            estimate.Text = remaining is TimeSpan time ? $"Оценка автономности: {time.TotalHours:F1} ч (при текущем расходе)" : "Недостаточно данных для прогноза";
+            chart.Invalidate();
+        };
+        historyTab.Controls.Add(chart);
+        historyTab.Controls.Add(estimate);
+        historyTab.Controls.Add(selector);
+        if (devices.Count > 0) selector.SelectedIndex = 0;
+        reportTab.Controls.Add(view);
+        tabs.TabPages.Add(historyTab);
+        tabs.TabPages.Add(reportTab);
+        Controls.Add(tabs);
         Controls.Add(export);
     }
 }

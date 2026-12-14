@@ -36,6 +36,59 @@ internal sealed class BatteryMonitor
         return alerts;
     }
 
+    internal void LoadHistory(string directory)
+    {
+        try
+        {
+            var path = Path.Combine(directory, "battery-history.json");
+            if (!File.Exists(path) || new FileInfo(path).Length > 64L * 1024 * 1024) return;
+            var stored = JsonSerializer.Deserialize<Dictionary<string, List<BatterySample>>>(File.ReadAllText(path));
+            if (stored is null) return;
+            var now = DateTimeOffset.UtcNow;
+            foreach (var pair in stored.Take(128))
+                if (pair.Value is not null)
+                    history[pair.Key] = pair.Value.Where(s => s is not null && s.Level is >= 0 and <= 100 && s.Time >= now.AddHours(-24) && s.Time <= now).OrderBy(s => s.Time).TakeLast(5760).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        { RecordError("HistoryLoad: " + ex.GetType().Name); }
+    }
+
+    private DateTimeOffset lastSaved;
+    internal void SaveHistory(string directory)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now - lastSaved < TimeSpan.FromMinutes(5)) return;
+        lastSaved = now;
+        try
+        {
+            var path = Path.Combine(directory, "battery-history.json");
+            foreach (var samples in history.Values) samples.RemoveAll(s => s.Time < now.AddHours(-24));
+            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(history));
+            File.Move(path + ".tmp", path, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { RecordError("HistorySave: " + ex.GetType().Name); }
+    }
+
+    internal static TimeSpan? EstimateRemaining(IReadOnlyList<BatterySample> samples)
+    {
+        if (samples.Count < 2) return null;
+        var last = samples[^1];
+        var first = last;
+        for (var i = samples.Count - 2; i >= 0; i--)
+        {
+            var previous = samples[i];
+            if (previous.Level < first.Level || first.Time - previous.Time > TimeSpan.FromMinutes(10)) break;
+            first = previous;
+            if (last.Time - first.Time >= TimeSpan.FromHours(6)) break;
+        }
+        var hours = (last.Time - first.Time).TotalHours;
+        var drop = first.Level - last.Level;
+        if (hours < 0.5 || drop < 3 || last.Level <= 0) return null;
+        var remaining = last.Level * hours / drop;
+        return remaining <= 168 ? TimeSpan.FromHours(remaining) : null;
+    }
+
     internal void ResetAlerts() => alerted.Clear();
     internal void RecordError(string category)
     {

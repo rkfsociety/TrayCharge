@@ -194,6 +194,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         window.RefreshRequested += async (_, _) => await RefreshAsync();
         updateStateDirectory = AppSettings.ResolveExecutableDirectory();
         settings = AppSettings.Load(updateStateDirectory);
+        monitor.LoadHistory(updateStateDirectory);
         pendingUpdateState = UpdateRecovery.TryReadState(updateStateDirectory);
         statusItem = new ToolStripMenuItem("Получение данных...") { Enabled = false };
         refreshItem = new ToolStripMenuItem("Обновить сейчас", null, async (_, _) => await RefreshAsync());
@@ -244,6 +245,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             window.SetDevices(devices);
             UpdateTrayStatus(devices);
             var alerts = monitor.Record(devices, Math.Clamp(settings.LowBatteryThreshold, 5, 50), DateTimeOffset.UtcNow, d => Preference(d.Id).Threshold);
+            monitor.SaveHistory(updateStateDirectory);
             if (settings.LowBatteryNotifications && alerts.Count > 0)
             {
                 var message = string.Join(", ", alerts.Select(d => $"{d.Name}: {d.BatteryLevel}%"));
