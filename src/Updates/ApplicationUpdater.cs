@@ -39,10 +39,7 @@ internal static class ApplicationUpdater
         CancellationToken cancellationToken,
         IReadOnlyCollection<string>? blockedVersions = null)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(20));
-
-        var (release, useGitHubCli) = await GetLatestReleaseAsync(timeout.Token);
+        var (release, useGitHubCli) = await GetLatestReleaseWithRetryAsync(cancellationToken);
 
         if (release is null || !TryParseVersionTag(release.TagName, out var releaseVersion))
             throw new InvalidDataException("GitHub вернул некорректную версию релиза.");
@@ -78,6 +75,32 @@ internal static class ApplicationUpdater
         }
 
         return new AppUpdate(releaseVersion, tagName, downloadUri.AbsoluteUri, digest, asset.Size, useGitHubCli);
+    }
+
+    private static async Task<(GitHubReleaseResponse Release, bool UseGitHubCli)> GetLatestReleaseWithRetryAsync(
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            try
+            {
+                return await GetLatestReleaseAsync(timeout.Token);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                if (attempt >= 1)
+                    throw new TimeoutException("GitHub не ответил вовремя после двух попыток.", ex);
+            }
+            catch (HttpRequestException ex) when (attempt < 1 &&
+                (ex.StatusCode is null || (int)ex.StatusCode.Value >= 500 ||
+                 (int)ex.StatusCode.Value == 429))
+            {
+                Debug.WriteLine($"GitHub request failed: {ex.Message}");
+            }
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+        }
     }
 
     private static async Task<(GitHubReleaseResponse Release, bool UseGitHubCli)> GetLatestReleaseAsync(
