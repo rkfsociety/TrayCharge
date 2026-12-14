@@ -91,7 +91,21 @@ internal sealed class DiagnosticsDialog : Form
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
 
         root.Controls.Add(TrayTheme.Label("История и диагностика", true), 0, 0);
-        var tabs = new TabControl { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 10f), Margin = Padding.Empty };
+        var tabs = new TabControl { Dock = DockStyle.Fill, Margin = Padding.Empty, DrawMode = SystemInformation.HighContrast ? TabDrawMode.Normal : TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed, ItemSize = new Size(160, 34) };
+        tabs.DrawItem += (_, e) =>
+        {
+            var selected = e.Index == tabs.SelectedIndex;
+            using var background = new SolidBrush(selected ? TrayTheme.Surface : TrayTheme.Canvas);
+            e.Graphics.FillRectangle(background, e.Bounds);
+            TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, tabs.Font, e.Bounds,
+                selected ? TrayTheme.Accent : TrayTheme.Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            if (selected)
+            {
+                using var accent = new Pen(TrayTheme.Accent, 2);
+                e.Graphics.DrawLine(accent, e.Bounds.Left + 4, e.Bounds.Bottom - 2, e.Bounds.Right - 4, e.Bounds.Bottom - 2);
+            }
+        };
         var historyTab = new TabPage("История заряда") { BackColor = TrayTheme.Canvas, ForeColor = TrayTheme.Text };
         var reportTab = new TabPage("Диагностика") { BackColor = TrayTheme.Canvas, ForeColor = TrayTheme.Text };
         var historyLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(12), BackColor = TrayTheme.Canvas };

@@ -16,7 +16,10 @@ internal static class TrayTheme
 
     internal static void Apply(Form form, int width, int height, int minWidth, int minHeight)
     {
-        form.Font = new Font("Segoe UI", 10f);
+        var font = new Font("Segoe UI", 10f);
+        form.Font = font;
+        form.Disposed += (_, _) => font.Dispose();
+        form.AutoScaleDimensions = new SizeF(96, 96);
         form.AutoScaleMode = AutoScaleMode.Dpi;
         form.StartPosition = FormStartPosition.CenterScreen;
         form.Icon = Program.ApplicationIcon;
@@ -63,7 +66,7 @@ internal static class TrayTheme
         {
             Text = value,
             FlatStyle = FlatStyle.Flat,
-            BackColor = primary ? Color.FromArgb(37, 93, 86) : Elevated,
+            BackColor = primary && !SystemInformation.HighContrast ? Color.FromArgb(37, 93, 86) : Elevated,
             ForeColor = Text,
             Cursor = Cursors.Hand,
             Height = 40,
@@ -71,8 +74,8 @@ internal static class TrayTheme
             UseVisualStyleBackColor = false
         };
         button.FlatAppearance.BorderColor = primary ? Accent : Border;
-        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(48, 71, 79);
-        button.FlatAppearance.MouseDownBackColor = Color.FromArgb(35, 79, 74);
+        button.FlatAppearance.MouseOverBackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(48, 71, 79);
+        button.FlatAppearance.MouseDownBackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(35, 79, 74);
         return button;
     }
 
@@ -80,7 +83,6 @@ internal static class TrayTheme
     {
         control.BackColor = Surface;
         control.ForeColor = Text;
-        control.Font = new Font("Segoe UI", 10f);
         if (control is TextBoxBase text) text.BorderStyle = BorderStyle.FixedSingle;
         if (control is ComboBox combo) combo.FlatStyle = FlatStyle.Flat;
     }

@@ -6,12 +6,12 @@ namespace BluetoothBatteryTray;
 // Native controls retain keyboard navigation and accessible text.
 internal sealed partial class BatteryWindow : Form
 {
-    private static Color Canvas => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(17, 22, 32);
-    private static Color Surface => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(29, 37, 51);
-    private static Color Border => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(54, 65, 83);
-    private static Color Ink => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(241, 245, 252);
-    private static Color Muted => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(166, 181, 202);
-    private static Color Mint => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(110, 231, 183);
+    private static Color Canvas => TrayTheme.Canvas;
+    private static Color Surface => TrayTheme.Surface;
+    private static Color Border => TrayTheme.Border;
+    private static Color Ink => TrayTheme.Text;
+    private static Color Muted => TrayTheme.Muted;
+    private static Color Mint => TrayTheme.Accent;
     private static Color Amber => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(255, 195, 106);
     private static Color Rose => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(255, 130, 146);
     private readonly List<Font> ownedFonts = new();
