@@ -215,7 +215,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         refreshTimer = new System.Windows.Forms.Timer { Interval = Math.Clamp(settings.PollSeconds, 15, 300) * 1000 };
         refreshTimer.Tick += async (_, _) => await RefreshAsync();
-        refreshTimer.Start();
+        // RefreshAsync schedules the next poll after the current read completes.
 
         updateCheckTimer = new System.Windows.Forms.Timer { Interval = (int)TimeSpan.FromMinutes(5).TotalMilliseconds };
         updateCheckTimer.Tick += async (_, _) => await CheckForUpdatesAsync(showNoUpdateMessage: false);
@@ -231,6 +231,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
 
         isRefreshing = true;
+        refreshTimer.Stop();
         SetRefreshEnabled(false);
         statusItem.Text = "Обновление...";
 
@@ -272,7 +273,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             isRefreshing = false;
             if (!isShuttingDown)
+            {
                 SetRefreshEnabled(true);
+                refreshTimer.Start();
+            }
         }
     }
 
