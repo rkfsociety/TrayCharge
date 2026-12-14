@@ -120,7 +120,8 @@ internal sealed partial class BatteryWindow
             return;
 
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var shape = Rounded(new RectangleF(0.5f, 0.5f, ClientSize.Width - 1, ClientSize.Height - 1), S(10));
+        using var shape = new GraphicsPath();
+        shape.AddRectangle(new RectangleF(0.5f, 0.5f, ClientSize.Width - 1, ClientSize.Height - 1));
         using var gradient = new LinearGradientBrush(ClientRectangle,
             Color.FromArgb(83, 132, 140), Color.FromArgb(48, 61, 79), LinearGradientMode.ForwardDiagonal);
         using var pen = new Pen(gradient, Math.Max(1, S(1)));

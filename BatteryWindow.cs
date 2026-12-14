@@ -19,7 +19,7 @@ internal sealed partial class BatteryWindow : Form
     private readonly Font nameFont;
     private readonly Font valueFont;
     private readonly Font titleFont;
-    private readonly FlowLayoutPanel cards;
+    private readonly DeviceListViewport cards;
     private readonly Label totalValue;
     private readonly Label lowValue;
     private readonly Label unknownValue;
@@ -41,8 +41,8 @@ internal sealed partial class BatteryWindow : Form
         Text = "TrayCharge";
         Icon = Program.ApplicationIcon;
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(480, 400);
-        ClientSize = new Size(600, 440);
+        MinimumSize = new Size(480, 420);
+        ClientSize = new Size(600, 550);
         customChrome = !SystemInformation.HighContrast;
         if (customChrome)
         {
@@ -57,7 +57,7 @@ internal sealed partial class BatteryWindow : Form
         smallFont = OwnFont(10);
         nameFont = OwnFont(12, FontStyle.Bold);
         valueFont = OwnFont(22, FontStyle.Bold);
-        titleFont = OwnFont(23, FontStyle.Bold);
+        titleFont = OwnFont(22, FontStyle.Bold);
         Font = smallFont;
 
         var root = new TableLayoutPanel
@@ -67,11 +67,11 @@ internal sealed partial class BatteryWindow : Form
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, customChrome ? 36 : 0));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         if (customChrome)
             root.Controls.Add(CreateTitleBar(), 0, 0);
 
@@ -111,12 +111,11 @@ internal sealed partial class BatteryWindow : Form
         root.Controls.Add(summary, 0, 2);
         root.Controls.Add(LabelFor("Подключённые устройства", nameFont, Ink), 0, 3);
 
-        cards = new FlowLayoutPanel
+        cards = new DeviceListViewport
         {
-            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
-            AutoScroll = true, BackColor = Canvas, Margin = Padding.Empty
+            Dock = DockStyle.Fill, BackColor = Canvas, Margin = Padding.Empty,
+            AccessibleName = "Список подключённых устройств", TabIndex = 0
         };
-        cards.ClientSizeChanged += (_, _) => FitCards();
         root.Controls.Add(cards, 0, 4);
 
         var footer = new TableLayoutPanel
@@ -236,53 +235,41 @@ internal sealed partial class BatteryWindow : Form
 
     private void RenderDevices(BatteryDevice[] devices, string emptyTitle, string emptyDescription)
     {
-        var previousScroll = -cards.AutoScrollPosition.Y;
+        var sameDevices = lastDevices is not null && lastDevices.Select(device => device.Id)
+            .SequenceEqual(devices.Select(device => device.Id), StringComparer.OrdinalIgnoreCase);
         tips.RemoveAll();
-        cards.SuspendLayout();
-        try
+        var newCards = new List<Control>();
+        if (devices.Length == 0)
         {
-            foreach (Control control in cards.Controls.Cast<Control>().ToArray())
-            {
-                cards.Controls.Remove(control);
-                control.Dispose();
-            }
-
-            if (devices.Length == 0)
-            {
-                var empty = new CardPanel { Height = S(108), Margin = new Padding(0, 0, 0, S(8)), Padding = new Padding(S(14)) };
-                var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1, BackColor = Color.Transparent };
-                layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-                layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-                layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-                layout.Controls.Add(LabelFor(emptyTitle, nameFont, Ink, ContentAlignment.MiddleCenter), 0, 0);
-                layout.Controls.Add(LabelFor(emptyDescription, smallFont, Muted, ContentAlignment.MiddleCenter), 0, 1);
-                empty.Controls.Add(layout);
-                cards.Controls.Add(empty);
-            }
-            else
-            {
-                foreach (var device in devices)
-                    cards.Controls.Add(CreateDeviceCard(device));
-            }
-
-            FitCards();
+            var empty = new CardPanel { Height = S(108), Margin = new Padding(0, 0, 0, S(8)), Padding = new Padding(S(14)) };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1, BackColor = Color.Transparent };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            layout.Controls.Add(LabelFor(emptyTitle, nameFont, Ink, ContentAlignment.MiddleCenter), 0, 0);
+            layout.Controls.Add(LabelFor(emptyDescription, smallFont, Muted, ContentAlignment.MiddleCenter), 0, 1);
+            empty.Controls.Add(layout);
+            newCards.Add(empty);
         }
-        finally
+        else
         {
-            cards.ResumeLayout(true);
+            foreach (var device in devices)
+                newCards.Add(CreateDeviceCard(device));
         }
-        cards.AutoScrollPosition = new Point(0, previousScroll);
+        cards.ReplaceCards(newCards, sameDevices);
     }
 
-    private void FitCards()
+    protected override void OnMouseWheel(MouseEventArgs e)
     {
-        var contentHeight = cards.Controls.Cast<Control>().Sum(card => card.Height + card.Margin.Vertical);
-        var reserve = contentHeight > cards.ClientSize.Height && !cards.VerticalScroll.Visible
-            ? SystemInformation.VerticalScrollBarWidth : 0;
-        var width = Math.Max(1, cards.ClientSize.Width - reserve - S(2));
-        foreach (Control card in cards.Controls)
-            if (card.Width != width)
-                card.Width = width;
+        if (cards is not null && cards.Visible && cards.RectangleToScreen(cards.ClientRectangle).Contains(Cursor.Position)
+            && e is not HandledMouseEventArgs { Handled: true })
+        {
+            cards.ScrollWheel(e.Delta);
+            if (e is HandledMouseEventArgs handled)
+                handled.Handled = true;
+            return;
+        }
+        base.OnMouseWheel(e);
     }
 
     private Control CreateDeviceCard(BatteryDevice device)
@@ -292,7 +279,7 @@ internal sealed partial class BatteryWindow : Form
         var state = level switch { null => "Нет данных", <= 20 => "Низкий заряд", <= 50 => "Средний заряд", _ => "Хороший заряд" };
         var card = new CardPanel
         {
-            Height = S(104), Margin = new Padding(0, 0, 0, S(8)), Padding = new Padding(S(12)),
+            Height = S(98), Margin = new Padding(0, 0, 0, S(8)), Padding = new Padding(S(12)),
             AccessibleName = $"{device.Name}, {device.Kind}, {level?.ToString() ?? "нет данных"}{(level.HasValue ? "%" : "")}"
         };
 
@@ -303,7 +290,7 @@ internal sealed partial class BatteryWindow : Form
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(44)));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(118)));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(126)));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 30));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 20));
@@ -318,7 +305,9 @@ internal sealed partial class BatteryWindow : Form
         layout.Controls.Add(type, 1, 1);
         tips.SetToolTip(type, type.Text);
         layout.Controls.Add(LabelFor(level.HasValue ? $"{level}%" : "—", valueFont, accent, ContentAlignment.MiddleRight), 2, 0);
-        layout.Controls.Add(LabelFor(state, smallFont, accent, ContentAlignment.MiddleRight), 2, 1);
+        var stateLabel = LabelFor(state, smallFont, accent, ContentAlignment.MiddleRight);
+        layout.Controls.Add(stateLabel, 2, 1);
+        tips.SetToolTip(stateLabel, state);
         var meter = new BatteryMeter(level, accent) { BackColor = Surface, Dock = DockStyle.Fill, Margin = new Padding(0, S(4), 0, S(2)) };
         layout.Controls.Add(meter, 0, 2);
         layout.SetColumnSpan(meter, 3);
