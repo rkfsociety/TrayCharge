@@ -38,11 +38,34 @@ internal sealed class AppSettings
             if (!File.Exists(path))
                 return new AppSettings();
 
-            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path)) ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path)) ?? new AppSettings();
+            settings.Normalize();
+            return settings;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
             return new AppSettings();
+        }
+    }
+
+    private void Normalize()
+    {
+        PollSeconds = Math.Clamp(PollSeconds, 15, 300);
+        LowBatteryThreshold = Math.Clamp(LowBatteryThreshold, 5, 50);
+        Devices ??= new();
+        BlockedVersions ??= [];
+        BlockedVersions = BlockedVersions.Where(text => Version.TryParse(text, out _))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var key in Devices.Keys.ToArray())
+        {
+            var preference = Devices[key];
+            if (preference is null)
+            {
+                Devices.Remove(key);
+                continue;
+            }
+            var alias = (preference.Alias ?? string.Empty).Trim();
+            Devices[key] = preference with { Alias = alias[..Math.Min(alias.Length, 80)], Threshold = Math.Clamp(preference.Threshold, 5, 50) };
         }
     }
 

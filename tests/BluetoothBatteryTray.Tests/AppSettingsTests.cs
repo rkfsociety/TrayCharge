@@ -74,6 +74,32 @@ public sealed class AppSettingsTests : IDisposable
         Assert.False(File.Exists(AppSettings.GetSettingsPath(directory) + ".tmp"));
     }
 
+    [Fact]
+    public void LoadNormalizesNullCollectionsAndOutOfRangeValues()
+    {
+        File.WriteAllText(AppSettings.GetSettingsPath(directory),
+            """{"Devices":null,"BlockedVersions":null,"PollSeconds":0,"LowBatteryThreshold":99}""");
+        var settings = AppSettings.Load(directory);
+        Assert.Empty(settings.Devices);
+        Assert.Empty(settings.BlockedVersions);
+        Assert.Equal(15, settings.PollSeconds);
+        Assert.Equal(50, settings.LowBatteryThreshold);
+        settings.BlockVersion(new Version(1, 2, 3));
+        Assert.True(settings.IsVersionBlocked(new Version(1, 2, 3)));
+    }
+
+    [Fact]
+    public void LoadRepairsIndividualPreferencesWithoutDiscardingOtherSettings()
+    {
+        File.WriteAllText(AppSettings.GetSettingsPath(directory),
+            """{"Devices":{"bad":null,"mouse":{"Alias":null,"Favorite":true,"Threshold":0}},"BlockedVersions":["bad","1.2.3","1.2.3"],"AutoUpdateEnabled":false}""");
+        var settings = AppSettings.Load(directory);
+        Assert.False(settings.AutoUpdateEnabled);
+        Assert.Single(settings.Devices);
+        Assert.Equal(new DevicePreference("", true, 5), settings.Devices["mouse"]);
+        Assert.Equal(new[] { "1.2.3" }, settings.BlockedVersions);
+    }
+
     public void Dispose()
     {
         try
