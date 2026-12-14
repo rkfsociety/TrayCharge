@@ -38,7 +38,7 @@ internal sealed partial class BatteryWindow : Form
     {
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "TrayCharge";
+        Text = $"TrayCharge v{ApplicationUpdater.CurrentVersion}";
         Icon = Program.ApplicationIcon;
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(480, 420);

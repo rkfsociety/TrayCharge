@@ -58,7 +58,7 @@ internal sealed partial class BatteryWindow
         bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var mark = new BrandMark { Dock = DockStyle.Fill, Margin = new Padding(0, 3, 5, 3) };
-        var caption = LabelFor("TrayCharge", OwnFont(10, FontStyle.Bold), Muted);
+        var caption = LabelFor(Text, OwnFont(10, FontStyle.Bold), Muted);
         bar.Controls.Add(mark, 0, 0);
         bar.Controls.Add(caption, 1, 0);
         bar.Controls.Add(CreateCaptionButton("−", "Свернуть", () => WindowState = FormWindowState.Minimized), 2, 0);
