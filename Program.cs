@@ -171,6 +171,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     public TrayApplicationContext()
     {
         window = new BatteryWindow();
+        window.RefreshRequested += async (_, _) => await RefreshAsync();
         statusItem = new ToolStripMenuItem("Получение данных...") { Enabled = false };
         refreshItem = new ToolStripMenuItem("Обновить сейчас", null, async (_, _) => await RefreshAsync());
         updateItem = CreateUpdateMenuItem();
@@ -349,6 +350,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private void SetRefreshEnabled(bool enabled)
     {
         refreshItem.Enabled = enabled;
+        window.SetRefreshing(!enabled);
         foreach (var trayIcon in deviceTrayIcons.Values)
             trayIcon.RefreshItem.Enabled = enabled;
     }
@@ -648,10 +650,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
             graphics.Clear(Color.Transparent);
 
             using var tilePath = CreateRoundedRectanglePath(new Rectangle(1, 1, 30, 30), 6);
-            using var tileBrush = new SolidBrush(GetBatteryColor(batteryLevel));
-            using var tileOutline = new Pen(GetDeviceAccentColor(deviceType), 2f);
+            using var tileBrush = new SolidBrush(Color.FromArgb(25, 32, 46));
+            using var tileOutline = new Pen(GetDeviceAccentColor(deviceType), 1.4f);
             graphics.FillPath(tileBrush, tilePath);
             graphics.DrawPath(tileOutline, tilePath);
+
+            using var trackBrush = new SolidBrush(Color.FromArgb(67, 77, 94));
+            graphics.FillRectangle(trackBrush, 5, 25, 22, 3);
+            using var levelBrush = new SolidBrush(GetBatteryColor(batteryLevel));
+            if (batteryLevel is int level)
+                graphics.FillRectangle(levelBrush, 5, 25, 22f * Math.Clamp(level, 0, 100) / 100f, 3);
 
             DrawBatteryPercentage(graphics, batteryLevel);
         }
@@ -682,10 +690,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private static Color GetBatteryColor(int? batteryLevel) => batteryLevel switch
     {
-        <= 20 => Color.FromArgb(191, 55, 59),
-        <= 50 => Color.FromArgb(189, 120, 35),
+        <= 20 => Color.FromArgb(255, 117, 129),
+        <= 50 => Color.FromArgb(255, 193, 81),
         null => Color.FromArgb(84, 99, 117),
-        _ => Color.FromArgb(40, 151, 91)
+        _ => Color.FromArgb(97, 227, 151)
     };
 
     private static void DrawBatteryPercentage(Graphics graphics, int? batteryLevel)
@@ -700,9 +708,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
             font,
             PointF.Empty,
             StringFormat.GenericTypographic);
-        const float maximumTextSize = 27f;
-        var scaleX = Math.Min(1f, maximumTextSize / measuredSize.Width);
-        var scaleY = Math.Min(1f, maximumTextSize / measuredSize.Height);
+        var scale = Math.Min(1f, Math.Min(28f / measuredSize.Width, 23f / measuredSize.Height));
+        var scaleX = scale;
+        var scaleY = scale;
         var textWidth = measuredSize.Width * scaleX;
         var textHeight = measuredSize.Height * scaleY;
 
@@ -712,7 +720,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             0,
             scaleY,
             (32f - textWidth) / 2,
-            (32f - textHeight) / 2);
+            1f + (23f - textHeight) / 2);
         graphics.Transform = textTransform;
         graphics.DrawString(label, font, textBrush, PointF.Empty, StringFormat.GenericTypographic);
         graphics.ResetTransform();
@@ -735,112 +743,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
         [DllImport("user32.dll", EntryPoint = "DestroyIcon", ExactSpelling = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool DestroyIcon(IntPtr iconHandle);
-    }
-}
-
-internal sealed class BatteryWindow : Form
-{
-    private readonly ListView devicesList;
-    private readonly Label updatedLabel;
-    private readonly Label errorLabel;
-
-    public BatteryWindow()
-    {
-        Text = "TrayCharge";
-        Icon = Program.ApplicationIcon;
-        StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new System.Drawing.Size(520, 300);
-        Size = new System.Drawing.Size(700, 420);
-        ShowInTaskbar = true;
-
-        var title = new Label
-        {
-            Text = "Подключённые беспроводные устройства",
-            Dock = DockStyle.Top,
-            Height = 42,
-            Font = new Font(Font, FontStyle.Bold),
-            Padding = new Padding(12, 12, 0, 0)
-        };
-
-        devicesList = new ListView
-        {
-            Dock = DockStyle.Fill,
-            View = View.Details,
-            FullRowSelect = true,
-            GridLines = true,
-            HideSelection = false
-        };
-        devicesList.Columns.Add("Устройство", 300);
-        devicesList.Columns.Add("Тип", 120);
-        devicesList.Columns.Add("Заряд", 120);
-
-        errorLabel = new Label
-        {
-            Dock = DockStyle.Bottom,
-            Height = 38,
-            ForeColor = Color.DarkRed,
-            Padding = new Padding(12, 8, 0, 0),
-            AutoEllipsis = true
-        };
-        updatedLabel = new Label
-        {
-            Dock = DockStyle.Bottom,
-            Height = 30,
-            Padding = new Padding(12, 6, 0, 0),
-            ForeColor = Color.DimGray
-        };
-
-        Controls.Add(devicesList);
-        Controls.Add(updatedLabel);
-        Controls.Add(errorLabel);
-        Controls.Add(title);
-    }
-
-    public void SetDevices(IReadOnlyList<BatteryDevice> devices)
-    {
-        if (InvokeRequired)
-        {
-            BeginInvoke(() => SetDevices(devices));
-            return;
-        }
-
-        devicesList.BeginUpdate();
-        devicesList.Items.Clear();
-        foreach (var device in devices.OrderBy(device => device.Name))
-        {
-            var level = device.BatteryLevel is int battery ? $"{battery}%" : "Нет данных";
-            var item = new ListViewItem(device.Name);
-            item.SubItems.Add(device.Kind);
-            item.SubItems.Add(level);
-            devicesList.Items.Add(item);
-        }
-        devicesList.EndUpdate();
-        errorLabel.Text = string.Empty;
-        updatedLabel.Text = $"Обновлено: {DateTime.Now:dd.MM.yyyy HH:mm:ss}. Автообновление — каждую минуту.";
-    }
-
-    public void SetError(string message)
-    {
-        if (InvokeRequired)
-        {
-            BeginInvoke(() => SetError(message));
-            return;
-        }
-
-        errorLabel.Text = $"Ошибка: {message}";
-        updatedLabel.Text = "Проверьте подключение беспроводных устройств и повторите обновление.";
-    }
-
-    protected override void OnFormClosing(FormClosingEventArgs e)
-    {
-        if (e.CloseReason == CloseReason.UserClosing)
-        {
-            e.Cancel = true;
-            Hide();
-            return;
-        }
-
-        base.OnFormClosing(e);
     }
 }
 
