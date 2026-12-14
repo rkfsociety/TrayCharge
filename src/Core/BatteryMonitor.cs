@@ -54,17 +54,18 @@ internal sealed class BatteryMonitor
     }
 
     private DateTimeOffset lastSaved;
-    internal void SaveHistory(string directory)
+    internal void SaveHistory(string directory, bool force = false)
     {
         var now = DateTimeOffset.UtcNow;
-        if (now - lastSaved < TimeSpan.FromMinutes(5)) return;
-        lastSaved = now;
+        if (!force && now - lastSaved < TimeSpan.FromMinutes(5)) return;
         try
         {
             var path = Path.Combine(directory, "battery-history.json");
             foreach (var samples in history.Values) samples.RemoveAll(s => s.Time < now.AddHours(-24));
+            Directory.CreateDirectory(directory);
             File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(history));
             File.Move(path + ".tmp", path, true);
+            lastSaved = now;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { RecordError("HistorySave: " + ex.GetType().Name); }

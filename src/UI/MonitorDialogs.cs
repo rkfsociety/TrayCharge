@@ -62,6 +62,7 @@ internal sealed class DiagnosticsDialog : Form
         foreach (var device in devices) selector.Items.Add(device.Name);
         selector.SelectedIndexChanged += (_, _) =>
         {
+            if (selector.SelectedIndex < 0 || selector.SelectedIndex >= devices.Count) return;
             var samples = monitor.Samples(devices[selector.SelectedIndex].Id).ToArray();
             chart.Samples = samples;
             var remaining = BatteryMonitor.EstimateRemaining(samples);
@@ -72,6 +73,7 @@ internal sealed class DiagnosticsDialog : Form
         historyTab.Controls.Add(estimate);
         historyTab.Controls.Add(selector);
         if (devices.Count > 0) selector.SelectedIndex = 0;
+        else estimate.Text = "Нет подключённых устройств";
         reportTab.Controls.Add(view);
         tabs.TabPages.Add(historyTab);
         tabs.TabPages.Add(reportTab);

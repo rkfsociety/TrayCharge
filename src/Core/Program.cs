@@ -733,6 +733,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
 
         isShuttingDown = true;
+        monitor.SaveHistory(updateStateDirectory, force: true);
         refreshTimer.Stop();
         updateCheckTimer.Stop();
         applicationLifetime.Cancel();
@@ -756,6 +757,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         if (disposing)
         {
+            if (!isShuttingDown) monitor.SaveHistory(updateStateDirectory, force: true);
             isShuttingDown = true;
             refreshTimer.Stop();
             refreshTimer.Dispose();
