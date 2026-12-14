@@ -33,6 +33,8 @@ internal sealed partial class BatteryWindow : Form
     private DateTime? lastUpdated;
     private string? lastError;
     private bool refreshing;
+    private bool compactMode;
+    private Size expandedSize;
 
     public event EventHandler? RefreshRequested;
 
@@ -136,6 +138,37 @@ internal sealed partial class BatteryWindow : Form
 
         RenderDevices(Array.Empty<BatteryDevice>(), "Получение данных...", "TrayCharge проверяет подключённые устройства.");
         UpdateFooter();
+    }
+
+    internal void SetCompactMode(bool compact)
+    {
+        if (compactMode == compact) return;
+        compactMode = compact;
+        SuspendLayout();
+        try
+        {
+            if (compact)
+            {
+                expandedSize = ClientSize;
+                MinimumSize = new Size(S(360), S(230));
+                root.RowStyles[1].Height = S(64);
+                root.RowStyles[2].Height = 0;
+                root.RowStyles[3].Height = 0;
+                root.GetControlFromPosition(0, 2)!.Visible = false;
+                root.GetControlFromPosition(0, 3)!.Visible = false;
+                ClientSize = new Size(S(420), S(300));
+            }
+            else
+            {
+                MinimumSize = new Size(S(480), S(420));
+                root.RowStyles[2].Height = S(72);
+                root.RowStyles[3].Height = S(32);
+                root.GetControlFromPosition(0, 2)!.Visible = true;
+                root.GetControlFromPosition(0, 3)!.Visible = true;
+                ClientSize = expandedSize;
+            }
+        }
+        finally { ResumeLayout(true); }
     }
 
     private Font OwnFont(float size, FontStyle style = FontStyle.Regular)

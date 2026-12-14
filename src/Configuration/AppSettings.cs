@@ -16,6 +16,8 @@ internal sealed class AppSettings
     public bool LowBatteryNotifications { get; set; } = true;
     public int PollSeconds { get; set; } = 60;
 
+    public bool CompactMode { get; set; }
+
     public bool AutoUpdateEnabled { get; set; } = true;
 
     public List<string> BlockedVersions { get; set; } = [];

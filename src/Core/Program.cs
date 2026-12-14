@@ -194,6 +194,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         window.RefreshRequested += async (_, _) => await RefreshAsync();
         updateStateDirectory = AppSettings.ResolveExecutableDirectory();
         settings = AppSettings.Load(updateStateDirectory);
+        window.SetCompactMode(settings.CompactMode);
         monitor.LoadHistory(updateStateDirectory);
         pendingUpdateState = UpdateRecovery.TryReadState(updateStateDirectory);
         statusItem = new ToolStripMenuItem("Получение данных...") { Enabled = false };
@@ -333,6 +334,24 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(deviceStatus);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Открыть список", null, (_, _) => ShowWindow()));
+        var compact = new ToolStripMenuItem("Компактный режим") { Checked = settings.CompactMode };
+        menu.Opening += (_, _) => compact.Checked = settings.CompactMode;
+        compact.Click += (_, _) =>
+        {
+            var previous = settings.CompactMode;
+            settings.CompactMode = !previous;
+            try { settings.Save(updateStateDirectory); }
+            catch (Exception ex)
+            {
+                settings.CompactMode = previous;
+                TrayMessage.Show(ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            compact.Checked = settings.CompactMode;
+            window.SetCompactMode(settings.CompactMode);
+            ShowWindow();
+        };
+        menu.Items.Add(compact);
         menu.Items.Add(deviceRefresh);
         menu.Items.Add(deviceUpdate);
         menu.Items.Add(deviceStartup);
