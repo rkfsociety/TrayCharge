@@ -239,10 +239,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (isShuttingDown)
                 return;
 
+            latestDevices = devices;
+            devices = devices.Select(ApplyPreference).OrderByDescending(d => Preference(d.Id).Favorite).ThenBy(d => d.Name).ToArray();
             window.SetDevices(devices);
             UpdateTrayStatus(devices);
-            latestDevices = devices;
-            var alerts = monitor.Record(devices, Math.Clamp(settings.LowBatteryThreshold, 5, 50), DateTimeOffset.UtcNow);
+            var alerts = monitor.Record(devices, Math.Clamp(settings.LowBatteryThreshold, 5, 50), DateTimeOffset.UtcNow, d => Preference(d.Id).Threshold);
             if (settings.LowBatteryNotifications && alerts.Count > 0)
             {
                 var message = string.Join(", ", alerts.Select(d => $"{d.Name}: {d.BatteryLevel}%"));
@@ -329,6 +330,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(deviceStartup);
         menu.Items.Add(deviceAutoUpdate);
         menu.Items.Add(new ToolStripMenuItem("Настройки мониторинга", null, (_, _) => ShowMonitorSettings()));
+        menu.Items.Add(new ToolStripMenuItem("Настройки устройств", null, (_, _) => ShowDevicePreferences()));
         menu.Items.Add(new ToolStripMenuItem("Диагностика и история", null, (_, _) => ShowDiagnostics()));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Выход", null, (_, _) => ExitApplication()));
@@ -359,6 +361,35 @@ internal sealed class TrayApplicationContext : ApplicationContext
             settings.PollSeconds = oldPoll;
             MessageBox.Show(ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    private DevicePreference Preference(string id) =>
+        settings.Devices is not null && settings.Devices.TryGetValue(id, out var value) && value is not null
+            ? value with { Threshold = Math.Clamp(value.Threshold, 5, 50) }
+            : new DevicePreference("", false, Math.Clamp(settings.LowBatteryThreshold, 5, 50));
+
+    private BatteryDevice ApplyPreference(BatteryDevice device)
+    {
+        var preference = Preference(device.Id);
+        return string.IsNullOrWhiteSpace(preference.Alias) ? device : device with { Name = preference.Alias };
+    }
+
+    private async void ShowDevicePreferences()
+    {
+        using var dialog = new DevicePreferencesDialog(latestDevices, Preference);
+        if (dialog.ShowDialog() != DialogResult.OK) return;
+        var old = settings.Devices;
+        settings.Devices = new Dictionary<string, DevicePreference>(old ?? new());
+        foreach (var pair in dialog.Preferences) settings.Devices[pair.Key] = pair.Value;
+        try { settings.Save(updateStateDirectory); }
+        catch (Exception ex)
+        {
+            settings.Devices = old;
+            MessageBox.Show(ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        monitor.ResetAlerts();
+        await RefreshAsync();
     }
 
     private void ShowDiagnostics()

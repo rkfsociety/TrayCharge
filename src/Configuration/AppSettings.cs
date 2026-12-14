@@ -10,6 +10,8 @@ internal sealed class AppSettings
     private const string SettingsFileName = "settings.json";
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
 
+    public Dictionary<string, DevicePreference> Devices { get; set; } = new();
+
     public int LowBatteryThreshold { get; set; } = 20;
     public bool LowBatteryNotifications { get; set; } = true;
     public int PollSeconds { get; set; } = 60;
@@ -63,3 +65,5 @@ internal sealed class AppSettings
     internal bool IsVersionBlocked(Version version) =>
         BlockedVersions.Any(text => Version.TryParse(text, out var blocked) && blocked == version);
 }
+
+internal sealed record DevicePreference(string Alias, bool Favorite, int Threshold);

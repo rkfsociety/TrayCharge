@@ -9,7 +9,7 @@ internal sealed class BatteryMonitor
     private readonly HashSet<string> alerted = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> errors = new();
 
-    internal IReadOnlyList<BatteryDevice> Record(IReadOnlyList<BatteryDevice> devices, int threshold, DateTimeOffset now)
+    internal IReadOnlyList<BatteryDevice> Record(IReadOnlyList<BatteryDevice> devices, int threshold, DateTimeOffset now, Func<BatteryDevice, int>? deviceThreshold = null)
     {
         var alerts = new List<BatteryDevice>();
         foreach (var device in devices)
@@ -26,9 +26,10 @@ internal sealed class BatteryMonitor
             samples.RemoveAll(s => s.Time < now.AddHours(-24));
             if (samples.Count > 5760)
                 samples.RemoveRange(0, samples.Count - 5760);
-            if (level <= threshold && alerted.Add(device.Id))
+            var limit = deviceThreshold?.Invoke(device) ?? threshold;
+            if (level <= limit && alerted.Add(device.Id))
                 alerts.Add(device);
-            else if (level >= threshold + 5)
+            else if (level >= limit + 5)
                 alerted.Remove(device.Id);
         }
         alerted.IntersectWith(devices.Select(d => d.Id));

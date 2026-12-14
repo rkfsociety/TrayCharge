@@ -192,8 +192,7 @@ internal sealed partial class BatteryWindow : Form
             return;
         }
 
-        var sorted = devices.OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(device => device.Id, StringComparer.Ordinal).ToArray();
+        var sorted = devices.ToArray();
         if (lastDevices is null || !lastDevices.SequenceEqual(sorted))
             RenderDevices(sorted, "Нет подключённых устройств", "Подключите Bluetooth-устройство или USB-приёмник.");
 
