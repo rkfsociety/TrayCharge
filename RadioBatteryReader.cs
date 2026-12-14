@@ -90,6 +90,7 @@ internal static class RadioBatteryReader
                 hidDevice.Dispose();
         }
 
+        batteryDevices.AddRange(ArdorCompXBatteryReader.ReadDevices());
         return batteryDevices;
     }
 

@@ -16,6 +16,7 @@ internal readonly record struct HidFeatureDeviceFilter(
     ushort OutputReportByteLength = 0)
 {
     public bool UsesOutputReport => InputReportByteLength > 0 && OutputReportByteLength > 0;
+    public bool UsesInputReport => InputReportByteLength > 0;
 }
 
 internal sealed class HidFeatureDevice : IDisposable
@@ -53,6 +54,9 @@ internal sealed class HidFeatureDevice : IDisposable
 
     public byte[]? SendOutputReportAndRead(byte[] report, int timeoutMilliseconds) =>
         HidFeatureDeviceEnumerator.SendOutputReportAndRead(handle, Filter, report, timeoutMilliseconds);
+
+    public byte[]? ReadInputReport(int timeoutMilliseconds, Func<bool>? sendRequest = null) =>
+        HidFeatureDeviceEnumerator.ReadInputReport(handle, Filter, timeoutMilliseconds, sendRequest);
 
     public void Dispose() => handle.Dispose();
 }
@@ -144,6 +148,19 @@ internal static class HidFeatureDeviceEnumerator
             return null;
         }
 
+        return ReadInputReport(handle, filter, timeoutMilliseconds,
+            () => HidDSetOutputReport(handle, report, report.Length));
+    }
+
+    internal static byte[]? ReadInputReport(
+        SafeFileHandle handle,
+        HidFeatureDeviceFilter filter,
+        int timeoutMilliseconds,
+        Func<bool>? sendRequest)
+    {
+        if (!filter.UsesInputReport || timeoutMilliseconds <= 0)
+            return null;
+
         var response = new byte[filter.InputReportByteLength];
         var overlapped = new NativeOverlapped();
         overlapped.Event = CreateEventW(IntPtr.Zero, true, false, null);
@@ -160,7 +177,7 @@ internal static class HidFeatureDeviceEnumerator
                 return null;
             }
 
-            if (!HidDSetOutputReport(handle, report, report.Length))
+            if (sendRequest is not null && !sendRequest())
             {
                 CancelIoEx(handle, ref overlapped);
                 _ = GetOverlappedResult(handle, ref overlapped, out _, true);
@@ -224,11 +241,13 @@ internal static class HidFeatureDeviceEnumerator
                 if (attributes.VendorId == filter.VendorId
                     && attributes.ProductId == filter.ProductId
                     && capabilities.UsagePage == filter.UsagePage
-                    && capabilities.Usage == filter.Usage
+                    && (filter.Usage == 0 || capabilities.Usage == filter.Usage)
                     && (filter.UsesOutputReport
                         ? capabilities.InputReportByteLength == filter.InputReportByteLength
                             && capabilities.OutputReportByteLength == filter.OutputReportByteLength
-                        : capabilities.FeatureReportByteLength == filter.FeatureReportByteLength))
+                        : filter.UsesInputReport
+                            ? capabilities.InputReportByteLength == filter.InputReportByteLength
+                            : capabilities.FeatureReportByteLength == filter.FeatureReportByteLength))
                 {
                     matchedFilter = filter;
                     productName = ReadProductName(handle);
@@ -288,11 +307,11 @@ internal static class HidFeatureDeviceEnumerator
         var vendorProduct = $"VID_{filter.VendorId:X4}&PID_{filter.ProductId:X4}";
         var interfaceId = $"&MI_{filter.InterfaceNumber:X2}";
         return path.Contains(vendorProduct, StringComparison.OrdinalIgnoreCase)
-            && path.Contains(interfaceId, StringComparison.OrdinalIgnoreCase);
+            && (filter.InterfaceNumber < 0 || path.Contains(interfaceId, StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool RequiresOverlappedIo(IReadOnlyCollection<HidFeatureDeviceFilter> filters) =>
-        filters.Any(filter => filter.UsesOutputReport);
+        filters.Any(filter => filter.UsesInputReport);
 
     private static string ReadProductName(SafeFileHandle handle)
     {
