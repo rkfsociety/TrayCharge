@@ -85,12 +85,12 @@ internal sealed partial class BatteryWindow
 
     private Button CreateCaptionButton(string glyph, string name, Action action, bool close = false)
     {
-        var button = new StyledButton
+        var button = new StyledButton(captionButton: true, closeButton: close)
         {
             Text = glyph, AccessibleName = name, Dock = DockStyle.Fill,
             Margin = new Padding(2, 3, 0, 3), Font = OwnFont(12),
             FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
-            ForeColor = Ink, BackColor = Canvas, CaptionButton = true, CloseButton = close
+            ForeColor = Ink, BackColor = Canvas
         };
         button.Click += (_, _) => action();
         return button;
@@ -193,13 +193,15 @@ internal sealed partial class BatteryWindow
 
     private sealed class StyledButton : Button
     {
-        public bool CaptionButton { get; init; }
-        public bool CloseButton { get; init; }
+        private readonly bool captionButton;
+        private readonly bool closeButton;
         private bool hovered;
         private bool pressed;
 
-        public StyledButton()
+        public StyledButton(bool captionButton = false, bool closeButton = false)
         {
+            this.captionButton = captionButton;
+            this.closeButton = closeButton;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             FlatStyle = FlatStyle.Flat;
         }
@@ -226,15 +228,15 @@ internal sealed partial class BatteryWindow
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var shape = Rounded(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 8f * DeviceDpi / 96f);
             var fill = !Enabled ? Surface
-                : CloseButton && hovered ? Color.FromArgb(130, 48, 61)
+                : closeButton && hovered ? Color.FromArgb(130, 48, 61)
                 : pressed ? Color.FromArgb(40, 73, 78)
                 : hovered ? Color.FromArgb(39, 57, 69)
-                : CaptionButton ? Canvas : Surface;
+                : captionButton ? Canvas : Surface;
             using var brush = new SolidBrush(fill);
             e.Graphics.FillPath(brush, shape);
-            if (!CaptionButton || hovered || Focused)
+            if (!captionButton || hovered || Focused)
             {
-                using var border = new Pen(hovered && !CloseButton ? Mint : Border);
+                using var border = new Pen(hovered && !closeButton ? Mint : Border);
                 e.Graphics.DrawPath(border, shape);
             }
             TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle,
