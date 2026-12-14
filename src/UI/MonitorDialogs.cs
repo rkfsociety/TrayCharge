@@ -24,6 +24,7 @@ internal sealed class MonitorSettingsDialog : Form
         notifications.BackColor = TrayTheme.Surface;
         TrayTheme.Input(threshold);
         TrayTheme.Input(poll);
+        notifications.Anchor = AnchorStyles.Left;
         notifications.FlatStyle = FlatStyle.Flat;
         notifications.FlatAppearance.CheckedBackColor = TrayTheme.Elevated;
         notifications.FlatAppearance.BorderColor = TrayTheme.Border;

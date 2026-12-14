@@ -20,7 +20,7 @@ internal sealed class DevicePreferencesDialog : Form
     internal DevicePreferencesDialog(IReadOnlyList<BatteryDevice> devices, Func<string, DevicePreference> get)
     {
         Text = "Настройки устройств";
-        TrayTheme.Apply(this, 840, 500, 640, 420);
+        TrayTheme.Apply(this, 840, Math.Clamp(210 + Math.Min(devices.Count, 8) * 42, 290, 550), 640, 300);
         grid.DefaultCellStyle.BackColor = TrayTheme.Surface;
         grid.DefaultCellStyle.ForeColor = TrayTheme.Text;
         grid.DefaultCellStyle.SelectionBackColor = TrayTheme.Elevated;
@@ -34,7 +34,9 @@ internal sealed class DevicePreferencesDialog : Form
         grid.EditingControlShowing += (_, e) => TrayTheme.Input(e.Control);
         grid.ColumnHeadersDefaultCellStyle.BackColor = TrayTheme.Elevated;
         grid.ColumnHeadersDefaultCellStyle.ForeColor = TrayTheme.Text;
-        grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+        var headerFont = new Font("Segoe UI", 10f, FontStyle.Bold);
+        grid.ColumnHeadersDefaultCellStyle.Font = headerFont;
+        Disposed += (_, _) => headerFont.Dispose();
         grid.RowHeadersDefaultCellStyle.BackColor = TrayTheme.Elevated;
         grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Устройство", ReadOnly = true, FillWeight = 130 });
         grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Название", FillWeight = 135 });

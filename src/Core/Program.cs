@@ -329,6 +329,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         var menu = new ContextMenuStrip();
         TrayMenuStyle.Apply(menu);
+        deviceStatus.Name = "BatteryStatus";
         menu.Items.Add(deviceStatus);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Открыть список", null, (_, _) => ShowWindow()));
