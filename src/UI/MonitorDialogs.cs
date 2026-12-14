@@ -14,7 +14,7 @@ internal sealed class MonitorSettingsDialog : Form
     internal MonitorSettingsDialog(AppSettings settings)
     {
         Text = "Настройки мониторинга";
-        TrayTheme.Apply(this, 480, 345, 440, 335);
+        TrayTheme.Apply(this, 480, 320, 440, 310);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         threshold.Value = Math.Clamp(settings.LowBatteryThreshold, 5, 50);
@@ -24,6 +24,11 @@ internal sealed class MonitorSettingsDialog : Form
         notifications.BackColor = TrayTheme.Surface;
         TrayTheme.Input(threshold);
         TrayTheme.Input(poll);
+        threshold.BorderStyle = poll.BorderStyle = BorderStyle.None;
+        threshold.TextAlign = poll.TextAlign = HorizontalAlignment.Center;
+        notifications.FlatStyle = FlatStyle.Flat;
+        notifications.FlatAppearance.CheckedBackColor = TrayTheme.Elevated;
+        notifications.FlatAppearance.BorderColor = TrayTheme.Border;
 
         var root = new TableLayoutPanel
         {
@@ -91,23 +96,32 @@ internal sealed class DiagnosticsDialog : Form
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
 
         root.Controls.Add(TrayTheme.Label("История и диагностика", true), 0, 0);
-        var tabs = new TabControl { Dock = DockStyle.Fill, Margin = Padding.Empty, DrawMode = SystemInformation.HighContrast ? TabDrawMode.Normal : TabDrawMode.OwnerDrawFixed, SizeMode = TabSizeMode.Fixed, ItemSize = new Size(160, 34) };
-        tabs.DrawItem += (_, e) =>
+        var tabs = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+        tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        tabs.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        tabs.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+        var historyButton = TrayTheme.Button("История заряда", true);
+        var reportButton = TrayTheme.Button("Диагностика");
+        historyButton.Width = reportButton.Width = 160;
+        navigation.Controls.Add(historyButton);
+        navigation.Controls.Add(reportButton);
+        var content = new Panel { Dock = DockStyle.Fill, BackColor = TrayTheme.Surface, Margin = Padding.Empty };
+        var historyTab = new Panel { Dock = DockStyle.Fill };
+        var reportTab = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(12) };
+        void SelectPage(bool history)
         {
-            var selected = e.Index == tabs.SelectedIndex;
-            using var background = new SolidBrush(selected ? TrayTheme.Surface : TrayTheme.Canvas);
-            e.Graphics.FillRectangle(background, e.Bounds);
-            TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, tabs.Font, e.Bounds,
-                selected ? TrayTheme.Accent : TrayTheme.Muted,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            if (selected)
-            {
-                using var accent = new Pen(TrayTheme.Accent, 2);
-                e.Graphics.DrawLine(accent, e.Bounds.Left + 4, e.Bounds.Bottom - 2, e.Bounds.Right - 4, e.Bounds.Bottom - 2);
-            }
-        };
-        var historyTab = new TabPage("История заряда") { BackColor = TrayTheme.Canvas, ForeColor = TrayTheme.Text };
-        var reportTab = new TabPage("Диагностика") { BackColor = TrayTheme.Canvas, ForeColor = TrayTheme.Text };
+            historyTab.Visible = history;
+            reportTab.Visible = !history;
+            TrayTheme.SetButtonAccent(historyButton, history);
+            TrayTheme.SetButtonAccent(reportButton, !history);
+        }
+        historyButton.Click += (_, _) => SelectPage(true);
+        reportButton.Click += (_, _) => SelectPage(false);
+        tabs.Controls.Add(navigation, 0, 0);
+        tabs.Controls.Add(content, 0, 1);
+        content.Controls.Add(historyTab);
+        content.Controls.Add(reportTab);
         var historyLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(12), BackColor = TrayTheme.Canvas };
         historyLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         historyLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
@@ -115,6 +129,7 @@ internal sealed class DiagnosticsDialog : Form
         historyLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         var selector = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 10) };
         TrayTheme.Input(selector);
+        selector.FlatStyle = FlatStyle.Popup;
         var estimate = new Label
         {
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
@@ -145,9 +160,8 @@ internal sealed class DiagnosticsDialog : Form
             Font = new Font("Consolas", 10f)
         };
         TrayTheme.Input(view);
+        view.BorderStyle = BorderStyle.None;
         reportTab.Controls.Add(view);
-        tabs.TabPages.Add(historyTab);
-        tabs.TabPages.Add(reportTab);
         root.Controls.Add(tabs, 0, 1);
 
         var footer = new FlowLayoutPanel

@@ -73,10 +73,17 @@ internal static class TrayTheme
             MinimumSize = new Size(110, 40),
             UseVisualStyleBackColor = false
         };
-        button.FlatAppearance.BorderColor = primary ? Accent : Border;
+        SetButtonAccent(button, primary);
         button.FlatAppearance.MouseOverBackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(48, 71, 79);
         button.FlatAppearance.MouseDownBackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(35, 79, 74);
         return button;
+    }
+
+    internal static void SetButtonAccent(Button button, bool primary)
+    {
+        button.BackColor = primary && !SystemInformation.HighContrast ? Color.FromArgb(37, 93, 86) : Elevated;
+        button.FlatAppearance.BorderColor = primary ? Accent : Border;
+        button.FlatAppearance.BorderSize = 1;
     }
 
     internal static void Input(Control control)

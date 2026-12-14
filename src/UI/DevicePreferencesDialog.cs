@@ -27,13 +27,18 @@ internal sealed class DevicePreferencesDialog : Form
         grid.DefaultCellStyle.SelectionForeColor = TrayTheme.Text;
         grid.DefaultCellStyle.Padding = new Padding(8, 3, 8, 3);
         grid.AlternatingRowsDefaultCellStyle.BackColor = TrayTheme.Canvas;
+        grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = TrayTheme.Elevated;
+        grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = TrayTheme.Text;
+        grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(8, 0, 8, 0);
+        grid.EditingControlShowing += (_, e) => TrayTheme.Input(e.Control);
         grid.ColumnHeadersDefaultCellStyle.BackColor = TrayTheme.Elevated;
         grid.ColumnHeadersDefaultCellStyle.ForeColor = TrayTheme.Text;
         grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
         grid.RowHeadersDefaultCellStyle.BackColor = TrayTheme.Elevated;
         grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Устройство", ReadOnly = true, FillWeight = 130 });
         grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Название", FillWeight = 135 });
-        grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Избранное", FillWeight = 70 });
+        grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Избранное", FillWeight = 70, FlatStyle = FlatStyle.Flat });
         grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Порог, %", FillWeight = 70 });
         foreach (var device in devices)
         {
