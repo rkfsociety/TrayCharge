@@ -132,7 +132,24 @@ internal sealed class DiagnosticsDialog : Form
         historyLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         var selector = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 10) };
         TrayTheme.Input(selector);
-        selector.FlatStyle = FlatStyle.Popup;
+        selector.FlatStyle = FlatStyle.Flat;
+        if (!SystemInformation.HighContrast)
+        {
+            selector.DrawMode = DrawMode.OwnerDrawFixed;
+            selector.ItemHeight = Math.Max(selector.Font.Height + 6, 24 * DeviceDpi / 96);
+            selector.DrawItem += (_, e) =>
+            {
+                var selected = (e.State & DrawItemState.Selected) != 0;
+                using var background = new SolidBrush(selected ? TrayTheme.Elevated : TrayTheme.Surface);
+                e.Graphics.FillRectangle(background, e.Bounds);
+                if (e.Index >= 0 && e.Index < selector.Items.Count)
+                    TextRenderer.DrawText(e.Graphics, selector.GetItemText(selector.Items[e.Index]), e.Font ?? selector.Font,
+                        Rectangle.Inflate(e.Bounds, -6, 0), selected ? TrayTheme.Accent : TrayTheme.Text,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                e.DrawFocusRectangle();
+            };
+        }
+        selector.Enabled = devices.Count > 0;
         var estimate = new Label
         {
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,

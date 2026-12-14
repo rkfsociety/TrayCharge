@@ -324,6 +324,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         ToolStripMenuItem deviceAutoUpdate)
     {
         var menu = new ContextMenuStrip();
+        TrayMenuStyle.Apply(menu);
         menu.Items.Add(deviceStatus);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Открыть список", null, (_, _) => ShowWindow()));
