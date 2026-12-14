@@ -173,18 +173,28 @@ internal static class RadioBatteryReader
         return ParseAjazzBatteryReport(device.GetFeature(0x05));
     }
 
+    internal static bool TryParseMoreBetterBatteryReport(byte[]? report, out int batteryLevel)
+    {
+        batteryLevel = 0;
+        if (report is not { Length: >= 4 }
+            || report[0] != 0xB5
+            || report[1] != 0x01
+            || report[3] > 100)
+        {
+            return false;
+        }
+
+        batteryLevel = report[3];
+        return true;
+    }
+
     private static int? ReadMoreBetterMouseBattery(HidFeatureDevice device)
     {
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var report = device.SendOutputReportAndRead(MoreBetterBatteryRequest, 900);
-            if (report is { Length: >= 4 }
-                && report[0] == 0xB5
-                && report[1] == 0x01
-                && report[3] <= 100)
-            {
-                return report[3];
-            }
+            if (TryParseMoreBetterBatteryReport(report, out var batteryLevel))
+                return batteryLevel;
 
             Thread.Sleep(120);
         }

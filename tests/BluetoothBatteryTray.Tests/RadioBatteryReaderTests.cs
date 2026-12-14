@@ -126,6 +126,55 @@ public sealed class RadioBatteryReaderTests
         Assert.Null(RadioBatteryReader.ParseAjazzBatteryReport(report));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(100)]
+    public void ParsesMoreBetterBatteryLevelAtValidBoundaries(byte batteryLevel)
+    {
+        byte[] report = [0xB5, 0x01, 0x00, batteryLevel];
+
+        Assert.True(RadioBatteryReader.TryParseMoreBetterBatteryReport(report, out var parsedLevel));
+        Assert.Equal(batteryLevel, parsedLevel);
+    }
+
+    [Fact]
+    public void RejectsMissingMoreBetterReportAndResetsOutputLevel()
+    {
+        Assert.False(RadioBatteryReader.TryParseMoreBetterBatteryReport(null, out var parsedLevel));
+        Assert.Equal(0, parsedLevel);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void RejectsMoreBetterReportShorterThanRequiredFormat(int reportLength)
+    {
+        var report = new byte[reportLength];
+
+        Assert.False(RadioBatteryReader.TryParseMoreBetterBatteryReport(report, out _));
+    }
+
+    [Theory]
+    [InlineData(0xB4, 0x01)]
+    [InlineData(0xB5, 0x02)]
+    public void RejectsMoreBetterReportWithInvalidSignature(byte signature, byte command)
+    {
+        byte[] report = [signature, command, 0x00, 50];
+
+        Assert.False(RadioBatteryReader.TryParseMoreBetterBatteryReport(report, out _));
+    }
+
+    [Fact]
+    public void RejectsMoreBetterBatteryLevelAbove100()
+    {
+        byte[] report = [0xB5, 0x01, 0x00, 101];
+
+        Assert.False(RadioBatteryReader.TryParseMoreBetterBatteryReport(report, out _));
+    }
+
     private static byte[] CreateBarracudaX2021Report(
         int millivolts,
         byte batteryLevel,
