@@ -10,6 +10,10 @@ internal sealed class AppSettings
     private const string SettingsFileName = "settings.json";
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
 
+    public int LowBatteryThreshold { get; set; } = 20;
+    public bool LowBatteryNotifications { get; set; } = true;
+    public int PollSeconds { get; set; } = 60;
+
     public bool AutoUpdateEnabled { get; set; } = true;
 
     public List<string> BlockedVersions { get; set; } = [];

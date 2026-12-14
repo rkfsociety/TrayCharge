@@ -179,6 +179,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly DateTimeOffset applicationStartedAt = DateTimeOffset.UtcNow;
     private UpdatePendingState? pendingUpdateState;
     private AppUpdate? latestUpdate;
+    private readonly BatteryMonitor monitor = new();
+    private IReadOnlyList<BatteryDevice> latestDevices = Array.Empty<BatteryDevice>();
     private bool refreshSucceeded;
     private bool isRefreshing;
     private bool isCheckingForUpdates;
@@ -210,7 +212,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         emptyStateIcon.DoubleClick += (_, _) => ShowWindow();
 
-        refreshTimer = new System.Windows.Forms.Timer { Interval = 60_000 };
+        refreshTimer = new System.Windows.Forms.Timer { Interval = Math.Clamp(settings.PollSeconds, 15, 300) * 1000 };
         refreshTimer.Tick += async (_, _) => await RefreshAsync();
         refreshTimer.Start();
 
@@ -239,6 +241,15 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
             window.SetDevices(devices);
             UpdateTrayStatus(devices);
+            latestDevices = devices;
+            var alerts = monitor.Record(devices, Math.Clamp(settings.LowBatteryThreshold, 5, 50), DateTimeOffset.UtcNow);
+            if (settings.LowBatteryNotifications && alerts.Count > 0)
+            {
+                var message = string.Join(", ", alerts.Select(d => $"{d.Name}: {d.BatteryLevel}%"));
+                var notifier = deviceTrayIcons.Values.FirstOrDefault();
+                if (notifier is not null)
+                    notifier.ShowBalloonTip(5000, "Низкий заряд", message);
+            }
             refreshSucceeded = true;
             TryConfirmPendingUpdate();
         }
@@ -247,6 +258,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (isShuttingDown)
                 return;
 
+            monitor.RecordError(exception.GetType().Name);
             DisposeDeviceTrayIcons();
             window.SetError(exception.Message);
             statusItem.Text = "Не удалось получить данные";
@@ -316,9 +328,43 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(deviceUpdate);
         menu.Items.Add(deviceStartup);
         menu.Items.Add(deviceAutoUpdate);
+        menu.Items.Add(new ToolStripMenuItem("Настройки мониторинга", null, (_, _) => ShowMonitorSettings()));
+        menu.Items.Add(new ToolStripMenuItem("Диагностика и история", null, (_, _) => ShowDiagnostics()));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Выход", null, (_, _) => ExitApplication()));
         return menu;
+    }
+
+    private void ShowMonitorSettings()
+    {
+        using var dialog = new MonitorSettingsDialog(settings);
+        if (dialog.ShowDialog() != DialogResult.OK)
+            return;
+        var oldThreshold = settings.LowBatteryThreshold;
+        var oldNotifications = settings.LowBatteryNotifications;
+        var oldPoll = settings.PollSeconds;
+        settings.LowBatteryThreshold = dialog.Threshold;
+        settings.LowBatteryNotifications = dialog.Notifications;
+        settings.PollSeconds = dialog.PollSeconds;
+        try
+        {
+            settings.Save(updateStateDirectory);
+            refreshTimer.Interval = settings.PollSeconds * 1000;
+            monitor.ResetAlerts();
+        }
+        catch (Exception ex)
+        {
+            settings.LowBatteryThreshold = oldThreshold;
+            settings.LowBatteryNotifications = oldNotifications;
+            settings.PollSeconds = oldPoll;
+            MessageBox.Show(ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void ShowDiagnostics()
+    {
+        using var dialog = new DiagnosticsDialog(monitor, latestDevices);
+        dialog.ShowDialog();
     }
 
     private DeviceTrayIcon CreateDeviceTrayIcon(BatteryDevice device)
