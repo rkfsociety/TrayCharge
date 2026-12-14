@@ -21,6 +21,10 @@ internal sealed class DevicePreferencesDialog : Form
     {
         Text = "Настройки устройств";
         TrayTheme.Apply(this, 840, Math.Clamp(210 + Math.Min(devices.Count, 8) * 42, 290, 550), 640, 300);
+        TrayTheme.ApplyScrollTheme(grid);
+        foreach (Control child in grid.Controls)
+            if (child is ScrollBar) TrayTheme.ApplyScrollTheme(child);
+        grid.ControlAdded += (_, e) => { if (e.Control is ScrollBar bar) TrayTheme.ApplyScrollTheme(bar); };
         grid.DefaultCellStyle.BackColor = TrayTheme.Surface;
         grid.DefaultCellStyle.ForeColor = TrayTheme.Text;
         grid.DefaultCellStyle.SelectionBackColor = TrayTheme.Elevated;

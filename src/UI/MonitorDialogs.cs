@@ -165,6 +165,9 @@ internal sealed class DiagnosticsDialog : Form
             Font = new Font("Consolas", 10f)
         };
         TrayTheme.Input(view);
+        TrayTheme.ApplyScrollTheme(view);
+        var reportFont = view.Font;
+        view.Disposed += (_, _) => reportFont.Dispose();
         view.BorderStyle = BorderStyle.None;
         reportTab.Controls.Add(view);
         root.Controls.Add(tabs, 0, 1);

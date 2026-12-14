@@ -94,6 +94,24 @@ internal static class TrayTheme
         if (control is ComboBox combo) combo.FlatStyle = FlatStyle.Flat;
     }
 
+    // Keep native scrolling, selection and accessibility. Windows may ignore
+    // this theme class on some builds; in that case native rendering remains.
+    internal static void ApplyScrollTheme(Control control)
+    {
+        void Apply()
+        {
+            if (SystemInformation.HighContrast || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
+                return;
+            _ = SetWindowTheme(control.Handle, "DarkMode_Explorer", null);
+        }
+
+        control.HandleCreated += (_, _) => Apply();
+        if (control.IsHandleCreated) Apply();
+    }
+
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
+    private static extern int SetWindowTheme(IntPtr hwnd, string? subAppName, string? subIdList);
+
     internal static Panel Section() => new()
     {
         BackColor = Surface,

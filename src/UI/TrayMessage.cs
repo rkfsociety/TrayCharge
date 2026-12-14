@@ -25,6 +25,7 @@ internal static class TrayMessage
         heading.ForeColor = icon == MessageBoxIcon.Error ? Color.LightCoral : icon == MessageBoxIcon.Warning ? Color.Khaki : TrayTheme.Accent;
         layout.Controls.Add(heading, 0, 0);
         var body = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, WordWrap = true, ScrollBars = ScrollBars.Vertical, Text = message.Replace("\r\n", "\n").Replace("\n", Environment.NewLine), BackColor = TrayTheme.Surface, ForeColor = TrayTheme.Text, BorderStyle = BorderStyle.None, Margin = new Padding(0, 0, 0, 8) };
+        TrayTheme.ApplyScrollTheme(body);
         layout.Controls.Add(body, 0, 1);
         var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
         var confirm = TrayTheme.Button(buttons == MessageBoxButtons.YesNo ? "Да" : "OK", true);
