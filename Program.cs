@@ -22,6 +22,18 @@ internal static class Program
         if (singleInstance is null)
             return;
 
+        try
+        {
+            // Broken-update protection: roll back to the previous executable when
+            // the freshly installed version failed to confirm more than once.
+            if (UpdateRecovery.HandleStartup(AppSettings.ResolveExecutableDirectory()))
+                return;
+        }
+        catch (Exception recoveryException)
+        {
+            Debug.WriteLine($"Проверка состояния обновления не удалась: {recoveryException}");
+        }
+
         ApplicationConfiguration.Initialize();
         Application.Run(new TrayApplicationContext());
     }
@@ -157,11 +169,17 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem refreshItem;
     private readonly ToolStripMenuItem updateItem;
     private readonly ToolStripMenuItem startupItem;
+    private readonly ToolStripMenuItem autoUpdateItem;
     private readonly System.Windows.Forms.Timer refreshTimer;
     private readonly System.Windows.Forms.Timer updateCheckTimer;
     private readonly BatteryWindow window;
     private readonly CancellationTokenSource applicationLifetime = new();
+    private readonly string updateStateDirectory;
+    private readonly AppSettings settings;
+    private readonly DateTimeOffset applicationStartedAt = DateTimeOffset.UtcNow;
+    private UpdatePendingState? pendingUpdateState;
     private AppUpdate? latestUpdate;
+    private bool refreshSucceeded;
     private bool isRefreshing;
     private bool isCheckingForUpdates;
     private bool isInstallingUpdate;
@@ -172,13 +190,17 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         window = new BatteryWindow();
         window.RefreshRequested += async (_, _) => await RefreshAsync();
+        updateStateDirectory = AppSettings.ResolveExecutableDirectory();
+        settings = AppSettings.Load(updateStateDirectory);
+        pendingUpdateState = UpdateRecovery.TryReadState(updateStateDirectory);
         statusItem = new ToolStripMenuItem("Получение данных...") { Enabled = false };
         refreshItem = new ToolStripMenuItem("Обновить сейчас", null, async (_, _) => await RefreshAsync());
         updateItem = CreateUpdateMenuItem();
         startupEnabled = StartupRegistration.IsEnabled;
         startupItem = CreateStartupMenuItem();
+        autoUpdateItem = CreateAutoUpdateMenuItem();
 
-        emptyStateMenu = CreateMenu(statusItem, refreshItem, updateItem, startupItem);
+        emptyStateMenu = CreateMenu(statusItem, refreshItem, updateItem, startupItem, autoUpdateItem);
         emptyStateIcon = new NotifyIcon
         {
             Icon = Program.ApplicationIcon,
@@ -192,7 +214,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         refreshTimer.Tick += async (_, _) => await RefreshAsync();
         refreshTimer.Start();
 
-        updateCheckTimer = new System.Windows.Forms.Timer { Interval = (int)TimeSpan.FromHours(24).TotalMilliseconds };
+        updateCheckTimer = new System.Windows.Forms.Timer { Interval = (int)TimeSpan.FromMinutes(5).TotalMilliseconds };
         updateCheckTimer.Tick += async (_, _) => await CheckForUpdatesAsync(showNoUpdateMessage: false);
         updateCheckTimer.Start();
 
@@ -217,6 +239,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
             window.SetDevices(devices);
             UpdateTrayStatus(devices);
+            refreshSucceeded = true;
+            TryConfirmPendingUpdate();
         }
         catch (Exception exception)
         {
@@ -281,7 +305,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         ToolStripMenuItem deviceStatus,
         ToolStripMenuItem deviceRefresh,
         ToolStripMenuItem deviceUpdate,
-        ToolStripMenuItem deviceStartup)
+        ToolStripMenuItem deviceStartup,
+        ToolStripMenuItem deviceAutoUpdate)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add(deviceStatus);
@@ -290,6 +315,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         menu.Items.Add(deviceRefresh);
         menu.Items.Add(deviceUpdate);
         menu.Items.Add(deviceStartup);
+        menu.Items.Add(deviceAutoUpdate);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Выход", null, (_, _) => ExitApplication()));
         return menu;
@@ -304,8 +330,17 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         var deviceUpdate = CreateUpdateMenuItem();
         var deviceStartup = CreateStartupMenuItem();
-        var menu = CreateMenu(deviceStatus, deviceRefresh, deviceUpdate, deviceStartup);
-        return new DeviceTrayIcon(device, menu, deviceStatus, deviceRefresh, deviceUpdate, deviceStartup, ShowWindow);
+        var deviceAutoUpdate = CreateAutoUpdateMenuItem();
+        var menu = CreateMenu(deviceStatus, deviceRefresh, deviceUpdate, deviceStartup, deviceAutoUpdate);
+        return new DeviceTrayIcon(
+            device,
+            menu,
+            deviceStatus,
+            deviceRefresh,
+            deviceUpdate,
+            deviceStartup,
+            deviceAutoUpdate,
+            ShowWindow);
     }
 
     private ToolStripMenuItem CreateStartupMenuItem()
@@ -345,6 +380,68 @@ internal sealed class TrayApplicationContext : ApplicationContext
         startupItem.Checked = startupEnabled;
         foreach (var trayIcon in deviceTrayIcons.Values)
             trayIcon.StartupItem.Checked = startupEnabled;
+    }
+
+    private ToolStripMenuItem CreateAutoUpdateMenuItem()
+    {
+        var item = new ToolStripMenuItem("Автообновление")
+        {
+            CheckOnClick = true,
+            Checked = settings.AutoUpdateEnabled,
+            ToolTipText = "Скачивать и устанавливать обновления автоматически каждые 5 минут"
+        };
+        item.Click += (_, _) => SetAutoUpdateEnabled(item.Checked);
+        return item;
+    }
+
+    private void SetAutoUpdateEnabled(bool enabled)
+    {
+        try
+        {
+            settings.AutoUpdateEnabled = enabled;
+            settings.Save(updateStateDirectory);
+        }
+        catch (Exception exception)
+        {
+            settings.AutoUpdateEnabled = !enabled;
+            MessageBox.Show(
+                $"Не удалось сохранить настройку автообновления.\n\n{exception.Message}",
+                "TrayCharge",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+        finally
+        {
+            SetAutoUpdateMenuItems();
+        }
+    }
+
+    private void SetAutoUpdateMenuItems()
+    {
+        autoUpdateItem.Checked = settings.AutoUpdateEnabled;
+        foreach (var trayIcon in deviceTrayIcons.Values)
+            trayIcon.AutoUpdateItem.Checked = settings.AutoUpdateEnabled;
+    }
+
+    private void TryConfirmPendingUpdate()
+    {
+        if (pendingUpdateState is null || isShuttingDown || !refreshSucceeded)
+            return;
+
+        if (DateTimeOffset.UtcNow - applicationStartedAt < TimeSpan.FromMinutes(5))
+            return;
+
+        try
+        {
+            UpdateRecovery.ConfirmRunningVersion(updateStateDirectory);
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"Не удалось подтвердить обновление: {exception.Message}");
+            return;
+        }
+
+        pendingUpdateState = null;
     }
 
     private void SetRefreshEnabled(bool enabled)
@@ -392,7 +489,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         try
         {
-            var update = await ApplicationUpdater.CheckForUpdateAsync(applicationLifetime.Token);
+            // Rollback writes blocked versions from another process instance;
+            // reread them so a rolled back release is never offered again.
+            var blockedVersions = AppSettings.Load(updateStateDirectory).BlockedVersions;
+            var update = await ApplicationUpdater.CheckForUpdateAsync(applicationLifetime.Token, blockedVersions);
             if (isShuttingDown)
                 return;
 
@@ -411,12 +511,19 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 return;
             }
 
-            var isNewlyAvailable = latestUpdate?.Version != update.Version;
             latestUpdate = update;
             if (showNoUpdateMessage)
+            {
                 await AskToInstallUpdateAsync(update);
-            else if (isNewlyAvailable)
+            }
+            else if (settings.AutoUpdateEnabled)
+            {
+                await InstallUpdateAsync(update, interactive: false);
+            }
+            else
+            {
                 NotifyUpdateAvailable(update);
+            }
         }
         catch (Exception exception)
         {
@@ -461,7 +568,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             await InstallUpdateAsync(update);
     }
 
-    private async Task InstallUpdateAsync(AppUpdate update)
+    private async Task InstallUpdateAsync(AppUpdate update, bool interactive = true)
     {
         if (isShuttingDown || isInstallingUpdate)
             return;
@@ -476,25 +583,52 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (isShuttingDown)
                 return;
 
+            // The state file must exist before the replacement helper starts:
+            // it is what lets the new version confirm itself or roll back.
+            UpdateRecovery.WriteInstallState(updateStateDirectory, update.Version);
             ApplicationUpdater.StartReplacement(downloadedFile);
             downloadedFile = null;
             ExitApplication();
         }
         catch (Exception exception)
         {
-            if (!isShuttingDown)
+            if (isShuttingDown)
+                return;
+
+            try
             {
-                var cleanupError = downloadedFile is null
-                    ? null
-                    : ApplicationUpdater.DeleteDownloadedFile(downloadedFile);
-                var cleanupMessage = cleanupError is null
-                    ? string.Empty
-                    : $"\n\nНе удалось удалить временный файл: {cleanupError.Message}";
+                if (File.Exists(UpdateRecovery.GetStatePath(updateStateDirectory)))
+                    File.Delete(UpdateRecovery.GetStatePath(updateStateDirectory));
+            }
+            catch (Exception stateCleanupException)
+            {
+                Debug.WriteLine($"Не удалось удалить состояние установки обновления: {stateCleanupException.Message}");
+            }
+
+            var cleanupError = downloadedFile is null
+                ? null
+                : ApplicationUpdater.DeleteDownloadedFile(downloadedFile);
+            var cleanupMessage = cleanupError is null
+                ? string.Empty
+                : $"\n\nНе удалось удалить временный файл: {cleanupError.Message}";
+            var message = $"Не удалось установить обновление. Приложение продолжит работать."
+                + $"\n\n{exception.Message}{cleanupMessage}"
+                + "\n\nСкачать вручную: https://github.com/rkfsociety/TrayCharge/releases/latest";
+            if (interactive)
+            {
                 MessageBox.Show(
-                    $"Не удалось установить обновление. Приложение продолжит работать.\n\n{exception.Message}{cleanupMessage}\n\nСкачать вручную: https://github.com/rkfsociety/TrayCharge/releases/latest",
+                    message,
                     "Обновление TrayCharge",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
+            }
+            else
+            {
+                var notifier = deviceTrayIcons.Values.FirstOrDefault();
+                if (notifier is not null)
+                    notifier.ShowBalloonTip(10_000, "Сбой установки обновления", TrimNotifyText(message));
+                else
+                    emptyStateIcon.ShowBalloonTip(10_000, "Сбой установки обновления", TrimNotifyText(message), ToolTipIcon.Warning);
             }
         }
         finally
@@ -574,6 +708,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ToolStripMenuItem refreshItem,
             ToolStripMenuItem updateItem,
             ToolStripMenuItem startupItem,
+            ToolStripMenuItem autoUpdateItem,
             Action openWindow)
         {
             this.menu = menu;
@@ -581,6 +716,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             RefreshItem = refreshItem;
             UpdateItem = updateItem;
             StartupItem = startupItem;
+            AutoUpdateItem = autoUpdateItem;
             batteryIcon = CreateDeviceIcon(device.DeviceType, device.BatteryLevel);
             displayedBatteryLevel = device.BatteryLevel;
             displayedDeviceType = device.DeviceType;
@@ -599,6 +735,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         public ToolStripMenuItem RefreshItem { get; }
         public ToolStripMenuItem UpdateItem { get; }
         public ToolStripMenuItem StartupItem { get; }
+        public ToolStripMenuItem AutoUpdateItem { get; }
 
         public void ShowBalloonTip(int timeout, string title, string message) =>
             notifyIcon.ShowBalloonTip(timeout, title, message, ToolTipIcon.Info);

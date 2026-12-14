@@ -35,7 +35,9 @@ internal static class ApplicationUpdater
         }
     }
 
-    public static async Task<AppUpdate?> CheckForUpdateAsync(CancellationToken cancellationToken)
+    public static async Task<AppUpdate?> CheckForUpdateAsync(
+        CancellationToken cancellationToken,
+        IReadOnlyCollection<string>? blockedVersions = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
@@ -45,6 +47,14 @@ internal static class ApplicationUpdater
         if (release is null || !TryParseVersionTag(release.TagName, out var releaseVersion))
             throw new InvalidDataException("GitHub вернул некорректную версию релиза.");
         var tagName = release.TagName!;
+
+        if (blockedVersions is not null
+            && blockedVersions.Any(text => Version.TryParse(text, out var blocked) && blocked == releaseVersion))
+        {
+            // A release known to be broken (rolled back on this machine). Skip it
+            // silently; the next fixed release carries a higher version number.
+            return null;
+        }
 
         if (releaseVersion <= CurrentVersion)
             return null;
@@ -228,6 +238,7 @@ internal static class ApplicationUpdater
                 }
 
                 await VerifyDownloadedFileAsync(downloadPath, update, timeout.Token);
+                VerifyDownloadedFileVersion(downloadPath, update);
                 return downloadPath;
             }
 
@@ -275,6 +286,7 @@ internal static class ApplicationUpdater
                 throw new InvalidDataException("Контрольная сумма скачанного файла не совпала с релизом GitHub.");
 
             await destination.FlushAsync(timeout.Token);
+            VerifyDownloadedFileVersion(downloadPath, update);
             return downloadPath;
         }
         catch (Exception downloadException)
@@ -308,6 +320,18 @@ internal static class ApplicationUpdater
             throw new InvalidDataException("Контрольная сумма файла, скачанного через GitHub CLI, не совпала с релизом.");
     }
 
+    private static void VerifyDownloadedFileVersion(string downloadPath, AppUpdate update)
+    {
+        var info = FileVersionInfo.GetVersionInfo(downloadPath);
+        if (info.FileMajorPart != update.Version.Major
+            || info.FileMinorPart != update.Version.Minor
+            || info.FileBuildPart != update.Version.Build)
+        {
+            throw new InvalidDataException(
+                $"Версия скачанного файла ({info.FileVersion ?? "неизвестна"}) не совпадает с версией релиза {update.TagName}.");
+        }
+    }
+
     public static void StartReplacement(string downloadedFile)
     {
         var executablePath = GetCurrentExecutablePath();
@@ -320,6 +344,7 @@ internal static class ApplicationUpdater
             downloadedFile,
             executablePath,
             stagedPath,
+            Path.Combine(executableDirectory, UpdateRecovery.BackupFileName),
             scriptPath,
             LatestReleasePageUrl);
 
@@ -424,6 +449,7 @@ internal static class ApplicationUpdater
         string downloadedFile,
         string executablePath,
         string stagedPath,
+        string backupPath,
         string scriptPath,
         string releasePageUrl)
     {
@@ -433,6 +459,7 @@ internal static class ApplicationUpdater
             $downloadPath = {{ToPowerShellLiteral(downloadedFile)}}
             $targetPath = {{ToPowerShellLiteral(executablePath)}}
             $stagedPath = {{ToPowerShellLiteral(stagedPath)}}
+            $backupPath = {{ToPowerShellLiteral(backupPath)}}
             $scriptPath = {{ToPowerShellLiteral(scriptPath)}}
             $releasePageUrl = {{ToPowerShellLiteral(releasePageUrl)}}
 
@@ -440,6 +467,7 @@ internal static class ApplicationUpdater
                 Wait-Process -Id $appProcessId -ErrorAction SilentlyContinue
                 Copy-Item -LiteralPath $downloadPath -Destination $stagedPath -Force -ErrorAction Stop
                 if (Test-Path -LiteralPath $targetPath) {
+                    Copy-Item -LiteralPath $targetPath -Destination $backupPath -Force -ErrorAction Stop
                     Move-Item -LiteralPath $stagedPath -Destination $targetPath -Force -ErrorAction Stop
                 }
                 else {
@@ -456,6 +484,16 @@ internal static class ApplicationUpdater
                     }
                     catch {
                         $restartError = $_.Exception.Message
+                        if (Test-Path -LiteralPath $backupPath) {
+                            try {
+                                Copy-Item -LiteralPath $backupPath -Destination $targetPath -Force -ErrorAction Stop
+                                Start-Process -FilePath $targetPath -ErrorAction Stop | Out-Null
+                                $restartError = $null
+                            }
+                            catch {
+                                $restartError += "`r`nНе удалось восстановить предыдущую версию: " + $_.Exception.Message
+                            }
+                        }
                     }
                 }
 
