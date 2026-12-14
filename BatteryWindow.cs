@@ -4,7 +4,7 @@ namespace BluetoothBatteryTray;
 
 // The dashboard is independent of the Bluetooth and radio readers.
 // Native controls retain keyboard navigation and accessible text.
-internal sealed class BatteryWindow : Form
+internal sealed partial class BatteryWindow : Form
 {
     private static Color Canvas => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(17, 22, 32);
     private static Color Surface => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(29, 37, 51);
@@ -41,8 +41,15 @@ internal sealed class BatteryWindow : Form
         Text = "TrayCharge";
         Icon = Program.ApplicationIcon;
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(480, 440);
-        ClientSize = new Size(640, 590);
+        MinimumSize = new Size(480, 400);
+        ClientSize = new Size(600, 440);
+        customChrome = !SystemInformation.HighContrast;
+        if (customChrome)
+        {
+            DoubleBuffered = true;
+            ResizeRedraw = true;
+            Padding = new Padding(7);
+        }
         ShowInTaskbar = true;
         BackColor = Canvas;
         ForeColor = Ink;
@@ -50,20 +57,23 @@ internal sealed class BatteryWindow : Form
         smallFont = OwnFont(10);
         nameFont = OwnFont(12, FontStyle.Bold);
         valueFont = OwnFont(22, FontStyle.Bold);
-        titleFont = OwnFont(26, FontStyle.Bold);
+        titleFont = OwnFont(23, FontStyle.Bold);
         Font = smallFont;
 
         var root = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, BackColor = Canvas, Padding = new Padding(20, 14, 20, 12),
-            ColumnCount = 1, RowCount = 5, Margin = Padding.Empty
+            Dock = DockStyle.Fill, BackColor = Canvas, Padding = new Padding(14, 4, 14, 6),
+            ColumnCount = 1, RowCount = 6, Margin = Padding.Empty
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, customChrome ? 36 : 0));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+        if (customChrome)
+            root.Controls.Add(CreateTitleBar(), 0, 0);
 
         var header = new TableLayoutPanel
         {
@@ -71,14 +81,14 @@ internal sealed class BatteryWindow : Form
         };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 136));
-        header.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        header.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
         header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        header.Controls.Add(LabelFor("TrayCharge", titleFont, Ink), 0, 0);
-        header.Controls.Add(LabelFor("Заряд беспроводных устройств", smallFont, Muted), 0, 1);
-        refreshButton = new Button
+        header.Controls.Add(LabelFor("Заряд устройств", titleFont, Ink), 0, 0);
+        header.Controls.Add(LabelFor("Bluetooth и USB-приёмники", smallFont, Muted), 0, 1);
+        refreshButton = new StyledButton()
         {
             Text = "Обновить", AccessibleName = "Обновить список устройств",
-            Dock = DockStyle.Fill, Margin = new Padding(8, 8, 0, 8),
+            Dock = DockStyle.Fill, Margin = new Padding(8, 12, 0, 12),
             FlatStyle = FlatStyle.Flat, BackColor = Surface, ForeColor = Ink,
             Cursor = Cursors.Hand, UseVisualStyleBackColor = false
         };
@@ -86,7 +96,7 @@ internal sealed class BatteryWindow : Form
         refreshButton.Click += (_, _) => RefreshRequested?.Invoke(this, EventArgs.Empty);
         header.Controls.Add(refreshButton, 1, 0);
         header.SetRowSpan(refreshButton, 2);
-        root.Controls.Add(header, 0, 0);
+        root.Controls.Add(header, 0, 1);
 
         var summary = new TableLayoutPanel
         {
@@ -98,16 +108,16 @@ internal sealed class BatteryWindow : Form
         totalValue = AddMetric(summary, 0, "Подключено", Mint);
         lowValue = AddMetric(summary, 1, "Низкий заряд", Rose);
         unknownValue = AddMetric(summary, 2, "Нет данных", Muted);
-        root.Controls.Add(summary, 0, 1);
-        root.Controls.Add(LabelFor("Устройства", nameFont, Ink), 0, 2);
+        root.Controls.Add(summary, 0, 2);
+        root.Controls.Add(LabelFor("Подключённые устройства", nameFont, Ink), 0, 3);
 
         cards = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
             AutoScroll = true, BackColor = Canvas, Margin = Padding.Empty
         };
-        cards.SizeChanged += (_, _) => FitCards();
-        root.Controls.Add(cards, 0, 3);
+        cards.ClientSizeChanged += (_, _) => FitCards();
+        root.Controls.Add(cards, 0, 4);
 
         var footer = new TableLayoutPanel
         {
@@ -120,7 +130,7 @@ internal sealed class BatteryWindow : Form
         detailLabel = LabelFor("", smallFont, Muted);
         footer.Controls.Add(statusLabel, 0, 0);
         footer.Controls.Add(detailLabel, 0, 1);
-        root.Controls.Add(footer, 0, 4);
+        root.Controls.Add(footer, 0, 5);
         Controls.Add(root);
 
         RenderDevices(Array.Empty<BatteryDevice>(), "Получение данных...", "TrayCharge проверяет подключённые устройства.");
@@ -266,7 +276,10 @@ internal sealed class BatteryWindow : Form
 
     private void FitCards()
     {
-        var width = Math.Max(1, cards.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - S(3));
+        var contentHeight = cards.Controls.Cast<Control>().Sum(card => card.Height + card.Margin.Vertical);
+        var reserve = contentHeight > cards.ClientSize.Height && !cards.VerticalScroll.Visible
+            ? SystemInformation.VerticalScrollBarWidth : 0;
+        var width = Math.Max(1, cards.ClientSize.Width - reserve - S(2));
         foreach (Control card in cards.Controls)
             if (card.Width != width)
                 card.Width = width;
@@ -402,14 +415,14 @@ internal sealed class BatteryWindow : Form
             g.TranslateTransform((Width - size) / 2f, (Height - size) / 2f);
             g.ScaleTransform(size / 32f, size / 32f);
             using var tile = Rounded(new RectangleF(0, 0, 32, 32), 8);
-            using var background = new SolidBrush(SystemInformation.HighContrast ? Surface : Border);
+            using var background = new SolidBrush(SystemInformation.HighContrast ? Surface : Color.FromArgb(46, 61, 76));
             g.FillPath(background, tile);
             if (SystemInformation.HighContrast)
             {
                 using var outline = new Pen(Ink);
                 g.DrawPath(outline, tile);
             }
-            using var pen = new Pen(Ink, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            using var pen = new Pen(type == BluetoothDeviceType.Mouse ? Mint : Ink, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
             switch (type)
             {
                 case BluetoothDeviceType.Headphones:
