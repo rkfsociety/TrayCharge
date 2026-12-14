@@ -42,6 +42,21 @@ internal sealed class DevicePreferencesDialog : Form
         grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Название", FillWeight = 135 });
         grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Избранное", FillWeight = 70, FlatStyle = FlatStyle.Flat });
         grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Порог, %", FillWeight = 70 });
+        grid.CellPainting += (_, e) =>
+        {
+            if (SystemInformation.HighContrast || e.RowIndex < 0 || e.ColumnIndex != 2 || e.Graphics is null) return;
+            e.Paint(e.ClipBounds, e.PaintParts & ~DataGridViewPaintParts.ContentForeground);
+            var size = Math.Min(18 * grid.DeviceDpi / 96, Math.Min(e.CellBounds.Width, e.CellBounds.Height) - 6);
+            if (size > 0)
+                ThemeCheckBox.DrawMark(e.Graphics, new Rectangle(e.CellBounds.Left + (e.CellBounds.Width - size) / 2,
+                    e.CellBounds.Top + (e.CellBounds.Height - size) / 2, size, size), e.Value is true, true);
+            e.Handled = true;
+        };
+        grid.CurrentCellDirtyStateChanged += (_, _) =>
+        {
+            if (grid.IsCurrentCellDirty && grid.CurrentCell is DataGridViewCheckBoxCell)
+                grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+        };
         foreach (var device in devices)
         {
             var preference = get(device.Id);

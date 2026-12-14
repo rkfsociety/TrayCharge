@@ -6,7 +6,7 @@ internal sealed class MonitorSettingsDialog : Form
 {
     private readonly NumberStepper threshold = new(5, 50, 1) { AccessibleName = "Порог низкого заряда" };
     private readonly NumberStepper poll = new(15, 300, 15) { AccessibleName = "Интервал опроса" };
-    private readonly CheckBox notifications = new() { Text = "Уведомлять о низком заряде", AutoSize = true };
+    private readonly ThemeCheckBox notifications = new() { Text = "Уведомлять о низком заряде", AutoSize = true };
     internal int Threshold => (int)threshold.Value;
     internal int PollSeconds => (int)poll.Value;
     internal bool Notifications => notifications.Checked;
