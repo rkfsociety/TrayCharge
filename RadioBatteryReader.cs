@@ -51,8 +51,12 @@ internal static class RadioBatteryReader
                         break;
                     case MoreBetterVendorId:
                         batteryLevel = ReadMoreBetterMouseBattery(hidDevice);
-                        // This protocol returns a cached percentage without a live-link indicator.
-                        connectionStatus = BatteryConnectionStatus.Unknown;
+                        // The dongle answers with a cached page and has no live-link
+                        // flag, but a freshly read frame is the link evidence we have;
+                        // Unknown would make KeepConnected drop the mouse entirely.
+                        connectionStatus = batteryLevel is not null
+                            ? BatteryConnectionStatus.Connected
+                            : BatteryConnectionStatus.Unknown;
                         break;
                     default:
                         batteryLevel = ReadAjazz8KReceiverBattery(hidDevice);
