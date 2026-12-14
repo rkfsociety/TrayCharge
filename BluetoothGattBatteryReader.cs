@@ -10,31 +10,40 @@ internal static class BluetoothGattBatteryReader
 {
     private static readonly Guid BatteryServiceUuid = new("0000180F-0000-1000-8000-00805F9B34FB");
     private static readonly Guid BatteryLevelCharacteristicUuid = new("00002A19-0000-1000-8000-00805F9B34FB");
-    private static readonly ConcurrentDictionary<string, (int? Level, DateTime ReadAt)> CachedLevels = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly TimeSpan SuccessfulReadCacheDuration = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan FailedReadCacheDuration = TimeSpan.FromMinutes(5);
+    private static readonly GattBatteryCache CachedLevels = new();
 
-    public static async Task<int?> ReadBatteryLevelAsync(string deviceId)
+    public static Task<int?> ReadBatteryLevelAsync(string deviceId) =>
+        CachedLevels.ReadAsync(deviceId, () => ReadUncachedBatteryLevelAsync(deviceId), () => DateTime.UtcNow);
+
+    internal sealed class GattBatteryCache
     {
-        var now = DateTime.UtcNow;
-        if (CachedLevels.TryGetValue(deviceId, out var cached)
-            && now - cached.ReadAt < (cached.Level is null ? FailedReadCacheDuration : SuccessfulReadCacheDuration))
+        private static readonly TimeSpan SuccessfulReadCacheDuration = TimeSpan.FromMinutes(1);
+        private static readonly TimeSpan StaleFallbackDuration = TimeSpan.FromMinutes(5);
+        private readonly ConcurrentDictionary<string, (int Level, DateTime ReadAt)> cachedLevels = new(StringComparer.OrdinalIgnoreCase);
+
+        internal async Task<int?> ReadAsync(string deviceId, Func<Task<int?>> read, Func<DateTime> utcNow)
         {
-            return cached.Level;
+            var now = utcNow();
+            if (cachedLevels.TryGetValue(deviceId, out var cached)
+                && now - cached.ReadAt < SuccessfulReadCacheDuration)
+            {
+                return cached.Level;
+            }
+
+            var batteryLevel = await read();
+            // Sample after the potentially long GATT operation so it cannot extend the fallback window.
+            now = utcNow();
+            if (batteryLevel is int level)
+            {
+                cachedLevels[deviceId] = (level, now);
+                return level;
+            }
+
+            return cachedLevels.TryGetValue(deviceId, out cached)
+                && now - cached.ReadAt < StaleFallbackDuration
+                    ? cached.Level
+                    : null;
         }
-
-        var batteryLevel = await ReadUncachedBatteryLevelAsync(deviceId);
-        if (batteryLevel is int level)
-        {
-            CachedLevels[deviceId] = (level, DateTime.UtcNow);
-            return level;
-        }
-
-        if (CachedLevels.TryGetValue(deviceId, out cached))
-            return cached.Level;
-
-        CachedLevels[deviceId] = (null, DateTime.UtcNow);
-        return null;
     }
 
     private static async Task<int?> ReadUncachedBatteryLevelAsync(string deviceId)
