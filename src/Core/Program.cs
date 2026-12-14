@@ -362,7 +362,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             settings.LowBatteryThreshold = oldThreshold;
             settings.LowBatteryNotifications = oldNotifications;
             settings.PollSeconds = oldPoll;
-            MessageBox.Show(ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            TrayMessage.Show(ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -388,7 +388,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         catch (Exception ex)
         {
             settings.Devices = old;
-            MessageBox.Show(ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            TrayMessage.Show(ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
         monitor.ResetAlerts();
@@ -443,7 +443,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
         catch (Exception exception)
         {
-            MessageBox.Show(
+            TrayMessage.Show(
                 $"Не удалось изменить настройку автозапуска.\n\n{exception.Message}",
                 "TrayCharge",
                 MessageBoxButtons.OK,
@@ -484,7 +484,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         catch (Exception exception)
         {
             settings.AutoUpdateEnabled = !enabled;
-            MessageBox.Show(
+            TrayMessage.Show(
                 $"Не удалось сохранить настройку автообновления.\n\n{exception.Message}",
                 "TrayCharge",
                 MessageBoxButtons.OK,
@@ -581,7 +581,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 latestUpdate = null;
                 if (showNoUpdateMessage)
                 {
-                    MessageBox.Show(
+                    TrayMessage.Show(
                         $"Установлена последняя версия TrayCharge ({ApplicationUpdater.CurrentVersion}).",
                         "Обновление TrayCharge",
                         MessageBoxButtons.OK,
@@ -609,7 +609,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             if (!isShuttingDown && showNoUpdateMessage)
             {
-                MessageBox.Show(
+                TrayMessage.Show(
                     $"Не удалось проверить обновления. Проверьте подключение к интернету и попробуйте ещё раз.\n\n{exception.Message}\n\nСкачать вручную: https://github.com/rkfsociety/TrayCharge/releases/latest",
                     "Обновление TrayCharge",
                     MessageBoxButtons.OK,
@@ -639,7 +639,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private async Task AskToInstallUpdateAsync(AppUpdate update)
     {
-        var choice = MessageBox.Show(
+        var choice = TrayMessage.Show(
             $"Доступна версия {update.TagName}. Скачать и проверить обновление, заменить файл программы и перезапустить TrayCharge?",
             "Обновление TrayCharge",
             MessageBoxButtons.YesNo,
@@ -696,7 +696,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 + "\n\nСкачать вручную: https://github.com/rkfsociety/TrayCharge/releases/latest";
             if (interactive)
             {
-                MessageBox.Show(
+                TrayMessage.Show(
                     message,
                     "Обновление TrayCharge",
                     MessageBoxButtons.OK,

@@ -196,7 +196,7 @@ internal sealed class DiagnosticsDialog : Form
             using var save = new SaveFileDialog { Filter = "JSON (*.json)|*.json", FileName = "TrayCharge-diagnostics.json" };
             if (save.ShowDialog(this) != DialogResult.OK) return;
             try { File.WriteAllText(save.FileName, report); }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            catch (Exception ex) { TrayMessage.Show(this, ex.Message, "TrayCharge", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         };
         footer.Controls.Add(export);
         root.Controls.Add(footer, 0, 2);

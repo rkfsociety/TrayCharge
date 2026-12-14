@@ -72,10 +72,10 @@ internal sealed class DevicePreferencesDialog : Form
             {
                 if (!int.TryParse(Convert.ToString(row.Cells[3].Value), out var threshold) || threshold < 5 || threshold > 50)
                 {
-                    MessageBox.Show(this, "Порог должен быть от 5 до 50%."); return;
+                    TrayMessage.Show(this, "Порог должен быть от 5 до 50%."); return;
                 }
                 var alias = (Convert.ToString(row.Cells[1].Value) ?? "").Trim();
-                if (alias.Length > 80) { MessageBox.Show(this, "Имя не должно превышать 80 символов."); return; }
+                if (alias.Length > 80) { TrayMessage.Show(this, "Имя не должно превышать 80 символов."); return; }
                 Preferences[(string)row.Tag!] = new(alias, row.Cells[2].Value is true, threshold);
             }
             DialogResult = DialogResult.OK;
