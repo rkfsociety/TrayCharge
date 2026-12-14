@@ -17,3 +17,4 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet build BluetoothBatteryTray.csproj
+      - run: dotnet test tests/BluetoothBatteryTray.Tests/BluetoothBatteryTray.Tests.csproj
