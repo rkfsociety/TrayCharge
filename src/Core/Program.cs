@@ -941,7 +941,6 @@ internal static class BatteryDeviceReader
 
     public static async Task<IReadOnlyList<BatteryDevice>> ReadAsync()
     {
-        var results = new Dictionary<string, BatteryDevice>(StringComparer.OrdinalIgnoreCase);
         IReadOnlyDictionary<string, BluetoothPnPDeviceInfo> pnpDevices;
         try
         {
@@ -952,23 +951,23 @@ internal static class BatteryDeviceReader
             Debug.WriteLine($"Bluetooth PnP enrichment failed; continuing without PnP data: {exception}");
             pnpDevices = new Dictionary<string, BluetoothPnPDeviceInfo>(StringComparer.OrdinalIgnoreCase);
         }
-        await ReadSelectorAsync(
-            BluetoothDevice.GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus.Connected),
-            "Bluetooth",
-            results,
-            pnpDevices);
-        await ReadSelectorAsync(
-            BluetoothLEDevice.GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus.Connected),
-            "Bluetooth LE",
-            results,
-            pnpDevices);
-        var radioDevices = await Task.Run(RadioBatteryReader.ReadDevices);
-        foreach (var device in radioDevices)
-            results[device.Id] = device;
-
-        return BatteryDeviceConnectionFilter.KeepConnected(results.Values)
-            .OrderBy(device => device.Name)
-            .ToArray();
+        IBatteryProvider[] providers =
+        [
+            new DelegateBatteryProvider("Bluetooth", async () =>
+            {
+                var items = new Dictionary<string, BatteryDevice>(StringComparer.OrdinalIgnoreCase);
+                await ReadSelectorAsync(BluetoothDevice.GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus.Connected), "Bluetooth", items, pnpDevices);
+                return items.Values.ToArray();
+            }),
+            new DelegateBatteryProvider("Bluetooth LE", async () =>
+            {
+                var items = new Dictionary<string, BatteryDevice>(StringComparer.OrdinalIgnoreCase);
+                await ReadSelectorAsync(BluetoothLEDevice.GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus.Connected), "Bluetooth LE", items, pnpDevices);
+                return items.Values.ToArray();
+            }),
+            new DelegateBatteryProvider("USB/HID", async () => (await Task.Run(RadioBatteryReader.ReadDevices)).ToArray())
+        ];
+        return await BatteryProviderCoordinator.ReadAsync(providers, message => Debug.WriteLine(message));
     }
 
     private static async Task ReadSelectorAsync(
