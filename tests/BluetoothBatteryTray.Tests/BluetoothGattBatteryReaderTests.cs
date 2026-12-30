@@ -162,4 +162,39 @@ public sealed class BluetoothGattBatteryReaderTests
         now = now.AddMinutes(4).AddSeconds(59);
         Assert.Equal(73, await cache.ReadAsync("device", () => Task.FromResult<int?>(null), () => now));
     }
+
+    [Fact]
+    public async Task CachedValuesAreIsolatedBetweenDifferentDeviceIds()
+    {
+        var cache = new BluetoothGattBatteryReader.GattBatteryCache();
+        var now = DateTime.UtcNow;
+
+        Assert.Equal(42, await cache.ReadAsync("device-one", () => Task.FromResult<int?>(42), () => now));
+        Assert.Equal(73, await cache.ReadAsync("device-two", () => Task.FromResult<int?>(73), () => now));
+
+        now = now.AddMinutes(2);
+        Assert.Equal(42, await cache.ReadAsync("device-one", () => Task.FromResult<int?>(null), () => now));
+        Assert.Equal(73, await cache.ReadAsync("device-two", () => Task.FromResult<int?>(null), () => now));
+    }
+
+    [Fact]
+    public async Task DeviceIdsAreComparedWithoutCaseSensitivityForFreshCache()
+    {
+        var cache = new BluetoothGattBatteryReader.GattBatteryCache();
+        var now = DateTime.UtcNow;
+        var readCount = 0;
+
+        Assert.Equal(42, await cache.ReadAsync("Device-A", () =>
+        {
+            readCount++;
+            return Task.FromResult<int?>(42);
+        }, () => now));
+
+        Assert.Equal(42, await cache.ReadAsync("device-a", () =>
+        {
+            readCount++;
+            return Task.FromResult<int?>(73);
+        }, () => now));
+        Assert.Equal(1, readCount);
+    }
 }

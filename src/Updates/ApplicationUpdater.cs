@@ -420,7 +420,7 @@ internal static class ApplicationUpdater
         return client;
     }
 
-    private static bool TryParseVersionTag(string? tagName, out Version version)
+    internal static bool TryParseVersionTag(string? tagName, out Version version)
     {
         if (tagName is not null
             && tagName.StartsWith('v')
@@ -436,7 +436,7 @@ internal static class ApplicationUpdater
         return false;
     }
 
-    private static bool TryParseSha256(string? value, out string digest)
+    internal static bool TryParseSha256(string? value, out string digest)
     {
         digest = string.Empty;
         if (value is null || !value.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
